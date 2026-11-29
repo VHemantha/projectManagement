@@ -46,6 +46,8 @@ export interface EngagementData {
     /** standard adjustments from the books switched off, and the gratuity paid where the books can't show it (AFIT, 29 Nov 2026) */
     auto_off?: StandardAdjustmentKey[]; gratuity_paid?: string }
   /** the related party note's figures the books don't give (AFIT, 29 Nov 2026) */
+  /** the accountant's footnote under a note of the financial statements, by the note's key (AFIT, 29 Nov 2026) */
+  note_footnotes?: Record<string, string>
   related_party?: Partial<Record<'advanced' | 'advanced_py' | 'repaid' | 'repaid_py' | 'kmp' | 'kmp_py', string>>
   return_overrides?: Record<string, string | null>
   fixed_assets?: FixedAsset[]
@@ -278,6 +280,8 @@ export interface LocalTaxState {
   journals?: JournalRegister
   fs_edits?: FsEdits | null
   report?: PractitionerReport | null
+  /** the numbered notes of the financial statements, each with a place for a footnote (AFIT, 29 Nov 2026) */
+  document_notes?: { key: string; no: number; title: string }[]
 }
 
 /** A change the client asked for, proposed by Local_Tax_AI in the chat and checked by code (AFIT, 26 Nov 2026): applied by

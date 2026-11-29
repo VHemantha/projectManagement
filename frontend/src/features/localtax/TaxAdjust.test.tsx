@@ -85,6 +85,20 @@ describe('Local clients: the tax computation from the books, the related party n
     expect(screen.getByRole('table', { name: 'Outstanding balances' })).toHaveTextContent('Amounts due to related parties')
   })
 
+  it('adds a footnote under a note, and under the notes only the document shows', async () => {
+    const st = { ...state, engagement: { ...engagement, data: { ...engagement.data, note_footnotes: { risk: 'Exposure reviewed quarterly.' } } },
+      document_notes: [{ key: 'related', no: 13, title: 'Related party disclosures' }, { key: 'risk', no: 14, title: 'Financial risk management' }] } as unknown as LocalTaxState
+    render(<NotesView taskKey="LOC-1" state={st} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a footnote: Related party disclosures' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Footnote: Related party disclosures' }), 'Balances confirmed by the directors.')
+    await userEvent.click(screen.getByRole('button', { name: /Save footnote/ }))
+    expect(m.save.mutate.mock.calls[0][0]).toEqual({ data: { note_footnotes: { risk: 'Exposure reviewed quarterly.', related: 'Balances confirmed by the directors.' } }, stage: 'fs' })
+    const also = screen.getByRole('region', { name: 'Also in the financial statements' })
+    expect(within(also).getByText('14. Financial risk management')).toBeInTheDocument()
+    expect(within(also).getByText('Exposure reviewed quarterly.')).toBeInTheDocument()
+    expect(within(also).getByRole('button', { name: 'Edit the footnote: Financial risk management' })).toBeInTheDocument()
+  })
+
   it('takes the advances and repayments in Client Info › Disclosures', async () => {
     render(<MemoryRouter><QuestionnaireStage taskKey="LOC-1" state={state} onNext={() => {}} section="disclosures" /></MemoryRouter>)
     await userEvent.type(screen.getByRole('textbox', { name: 'Funds advanced by directors this year' }), '1850000')

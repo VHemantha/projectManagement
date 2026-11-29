@@ -98,11 +98,50 @@ export function CashFlowStatement({ st, ye }: { st: Statements; ye: string }) {
   )
 }
 
+// The screen's notes and the document's: the tax reconciliation is the document's income tax note (AFIT, 29 Nov 2026).
+const DOC_KEY: Record<string, string> = { tax_reconciliation: 'tax' }
+
+/** A footnote under a note of the financial statements (AFIT, 29 Nov 2026): shown under the note in the document. */
+function Footnote({ taskKey, state, docKey, title }: { taskKey: string; state: LocalTaxState; docKey: string; title: string }) {
+  const save = useSaveLocalTax(taskKey)
+  const all = state.engagement.data.note_footnotes ?? {}
+  const current = all[docKey] ?? ''
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState(current)
+  const store = (value: string) => save.mutate({ data: { note_footnotes: { ...all, [docKey]: value } }, stage: 'fs' }, { onSuccess: () => setOpen(false) })
+  if (open) {
+    return (
+      <div className={styles.field} style={{ marginTop: 6 }}>
+        <textarea rows={2} value={text} aria-label={`Footnote: ${title}`} placeholder="A footnote shown under this note in the financial statements"
+          onChange={(ev) => setText(ev.target.value)} />
+        <div className={styles.actions}>
+          <Button size="sm" variant="primary" disabled={save.isPending || text.trim() === current.trim()} onClick={() => store(text)}><Check size={12} /> Save footnote</Button>
+          {current && <Button size="sm" variant="subtle" disabled={save.isPending} onClick={() => (setText(''), store(''))}>Remove</Button>}
+          <Button size="sm" variant="subtle" onClick={() => (setOpen(false), setText(current))}>Cancel</Button>
+        </div>
+        {save.isError && <p className={styles.error}>{extractErrorMessage(save.error)}</p>}
+      </div>
+    )
+  }
+  return (
+    <div style={{ marginTop: 4 }}>
+      {current && <p className={styles.hint} style={{ margin: 0, fontStyle: 'italic', whiteSpace: 'pre-wrap' }}>{current}</p>}
+      <Button size="sm" variant="subtle" aria-label={`${current ? 'Edit the footnote' : 'Add a footnote'}: ${title}`} onClick={() => (setText(current), setOpen(true))}>
+        <PenLine size={12} /> {current ? 'Edit footnote' : 'Add footnote'}
+      </Button>
+    </div>
+  )
+}
+
 export function NotesView({ taskKey, state }: { taskKey: string; state: LocalTaxState }) {
   const notes = state.statements?.notes ?? []
   const save = useSaveLocalTax(taskKey)
   const [editing, setEditing] = useState<string | null>(null)
   const [text, setText] = useState('')
+  const docNotes = state.document_notes ?? []
+  const docKeys = new Set(docNotes.map((d) => d.key))
+  const shown = new Set(notes.map((n) => DOC_KEY[n.key] ?? n.key))
+  const others = docNotes.filter((d) => !shown.has(d.key))
   return (
     <>
       <h3 className={styles.cardTitle}>Notes to the Financial Statements</h3>
@@ -155,8 +194,20 @@ export function NotesView({ taskKey, state }: { taskKey: string; state: LocalTax
               </div>
             </div>
           )}
+          {docKeys.has(DOC_KEY[n.key] ?? n.key) && <Footnote taskKey={taskKey} state={state} docKey={DOC_KEY[n.key] ?? n.key} title={n.title} />}
         </section>
       ))}
+      {others.length > 0 && (
+        <section aria-label="Also in the financial statements" style={{ marginTop: 8 }}>
+          <h4 style={{ margin: '6px 0' }}>Also in the financial statements</h4>
+          {others.map((d) => (
+            <div key={d.key} aria-label={`Document note ${d.no}`} style={{ marginBottom: 8 }}>
+              <strong>{d.no}. {d.title}</strong>
+              <Footnote taskKey={taskKey} state={state} docKey={d.key} title={d.title} />
+            </div>
+          ))}
+        </section>
+      )}
       {save.isError && <p className={styles.error}>{extractErrorMessage(save.error)}</p>}
     </>
   )

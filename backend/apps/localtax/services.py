@@ -304,12 +304,16 @@ def state(eng: TaxEngagement, user=None) -> dict:
         chk = ((statements or {}).get(key) or {}).get("check")
         if chk and not chk["passed"]:
             alerts.append({"stage": "fs", "severity": "review", "text": f"{chk['label']}: difference {chk['difference']:,.2f}."})
-    return {"engagement": engagement_dict(eng, user), "financials": _clean(fs_result), "computation": comp, "reverse": rev, "return": ret,
+    out = {"engagement": engagement_dict(eng, user), "financials": _clean(fs_result), "computation": comp, "reverse": rev, "return": ret,
             "statements": statements, "alerts": alerts, "years": years(), "rules_status": rules.data.get("status", ""), "documents": docs,
             "ppe": _jsonable(ppe_state), "journals": journal_register(eng), "fs_edits": _jsonable(edits), "report": _report(eng, fs_result),
             "adjustments": [adjustment_dict(a) for a in eng.adjustments.select_related("created_by", "decided_by", "evidence")],
             "levers": [{k: lv[k] for k in ("key", "label", "group", "amount", "scope")} for lv in RV.levers(ins, pl_accounts(fs_result))],
             "progress": progress(eng, fs_result, comp)}
+    from .fs_report import document_notes
+
+    out["document_notes"] = document_notes(out)  # the footnote boxes, one per note of the statements (AFIT, 29 Nov 2026)
+    return out
 
 
 def depth(eng: TaxEngagement, fs_result, comp) -> dict | None:

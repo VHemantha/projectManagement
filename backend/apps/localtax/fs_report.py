@@ -168,11 +168,42 @@ ENTITY = {
 def r(v) -> str:
     """Whole rupees: 1234567.5 -> "1,234,568"; negatives in brackets; zero -> "Nil"; nothing -> ""."""
     if v in (None, ""):
-        return ""
+        return "Nil"  # no figure in the statements is left blank (AFIT, 29 Nov 2026)
     n = Decimal(str(v)).quantize(Decimal("1"))
     if n == 0:
         return "Nil"
     return f"({abs(n):,})" if n < 0 else f"{n:,}"
+
+
+def _all_nil(values) -> bool:
+    """Every figure nothing or zero (whole rupees)."""
+    for v in values:
+        if v in (None, "", "Nil"):
+            continue
+        try:
+            if Decimal(str(v)).quantize(Decimal("1")) != 0:
+                return False
+        except (ArithmeticError, ValueError):
+            return False
+    return True
+
+
+def _without_nil(rows: list[dict], cols: int) -> list[dict]:
+    """A statement's rows without those Nil in every column (but Other comprehensive income), and without a heading
+    left with nothing under it before the next heading (AFIT, 29 Nov 2026)."""
+    kept = [row for row in rows if row.get("kind", "line") in ("head", "caps", "blank")
+            or str(row.get("label") or "").strip().lower() == "other comprehensive income"
+            or not _all_nil([row.get("cy"), row.get("py")][:cols])]
+    out = []
+    for i, row in enumerate(kept):
+        if row.get("kind") == "head":
+            nxt = next((x for x in kept[i + 1:]), None)
+            if nxt is None or nxt.get("kind", "line") in ("head", "caps", "blank"):
+                continue
+        if row.get("kind") == "blank" and out and out[-1].get("kind") == "blank":
+            continue  # a section left out leaves no double gap
+        out.append(row)
+    return out
 
 
 def _d(v) -> Decimal:
@@ -339,6 +370,7 @@ class _Report:
             "ind": S("ind", fontName="Helvetica", fontSize=8.5, leading=11, alignment=4, leftIndent=10 * mm, spaceAfter=4),
             "nt": S("nt", fontName="Helvetica", fontSize=8.5, leading=11, alignment=4, leftIndent=10 * mm, spaceBefore=4, spaceAfter=4),
             "sub": S("sub", fontName="Helvetica-Bold", fontSize=8.5, leading=11, leftIndent=10 * mm),
+            "fn": S("fn", fontName="Helvetica-Oblique", fontSize=7.5, leading=9.5, leftIndent=10 * mm, spaceBefore=4, spaceAfter=2),
             "cell": S("cell", fontName="Helvetica", fontSize=8.5, leading=10),
             "cellb": S("cellb", fontName="Helvetica-Bold", fontSize=8.5, leading=10),
             "cellh": S("cellh", fontName="Helvetica-Bold", fontSize=8.5, leading=10, alignment=2),
@@ -388,7 +420,8 @@ class _Report:
         for key in ("commitments", "contingencies", "events", "related", "risk"):
             self.notes[key] = n
             n += 1
-        self.notes["share_capital"] = self.notes["shareholder_current_account"] = self.notes["related"]
+        # the stated capital is no longer in the related party note (AFIT, 29 Nov 2026): only the directors' balance points there
+        self.notes["shareholder_current_account"] = self.notes["related"]
 
     # "Profit before tax is stated after charging" (AFIT, 28 Nov 2026): auditors' remuneration, depreciation and
     # amortisation and directors' remuneration, from the expense accounts' names - each only when the books have it.
@@ -431,11 +464,13 @@ class _Report:
 
     def statement_table(self, rows: list[dict], period: str, cols: int = 2, pad: float = 4.2):
         """A primary statement: rows {"label", "note", "cy", "py", "kind": caps|head|line|sub|grand|blank, "indent"},
-        the period over the year columns, the current year shaded."""
+        the period over the year columns, the current year shaded. A row Nil in every column is left out (AFIT, 29 Nov
+        2026) - but for Other comprehensive income - and so is a heading left with nothing under it."""
         from reportlab.platypus import Table, TableStyle
 
         c, mm = self.colors, self.mm
         years = self.years(cols)
+        rows = _without_nil(rows, len(years))
         data = [["", "", period] + [""] * (len(years) - 1), ["", "Notes"] + years]
         last = 1 + len(years)
         style = [("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8.5), ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
@@ -469,13 +504,23 @@ class _Report:
                                ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
         return t
 
-    def note_table(self, lines: list[tuple], total=None, header=True, cols=None, kinds=None):
+    def note_table(self, lines: list[tuple], total=None, header=True, cols=None, kinds=None, keep_nil=False):
         """A note's accounts: lines (label, current, comparative); the total with a line above and a double line under.
-        kinds: {row index: "sub" | "total" | "head"} for reconciliation rows."""
-        from reportlab.platypus import Table, TableStyle
+        kinds: {row index: "sub" | "total" | "head"} for reconciliation rows. A line Nil in every column is left out
+        (AFIT, 29 Nov 2026), unless `keep_nil` (the reconciliation to accounting profit); a note left with nothing
+        but a Nil total shows nothing."""
+        from reportlab.platypus import Spacer, Table, TableStyle
 
         c, mm = self.colors, self.mm
         years = cols or self.years()
+        if not keep_nil:
+            n = len(years)
+            kept = [(i, ln) for i, ln in enumerate(lines) if (kinds or {}).get(i) == "head" or not _all_nil(ln[1:1 + n])
+                    or str(ln[0]).strip().lower() == "other comprehensive income"]
+            kinds = {j: (kinds or {})[i] for j, (i, _) in enumerate(kept) if i in (kinds or {})}
+            lines = [ln for _, ln in kept]
+            if not lines and (total is None or _all_nil(list(total)[:n])):
+                return Spacer(1, 0)
         data = [["", ""] + years] if header else []
         off = len(data)
         style = [("FONTSIZE", (0, 0), (-1, -1), 8.5), ("ALIGN", (2, 0), (-1, -1), "RIGHT"), ("BACKGROUND", (2, 0), (2, -1), c.HexColor(GREY)),
@@ -887,6 +932,9 @@ class _Report:
                                         "monitors short-term cash forecasts. Financial liabilities have contractual maturities within one year. The Company "
                                         "has no material foreign currency or variable-rate borrowing exposure.").replace("The Company", f"The {self.L['noun']}"), "nt")]
             if block:
+                foot = (self.data.get("note_footnotes") or {}).get(h)
+                if foot:  # the accountant's footnote to the note (AFIT, 29 Nov 2026)
+                    block.append(self.P(escape(foot).replace("\n", "<br/>"), "fn"))
                 out.append(KeepTogether(block))
         return out + [_flowable_mark(_toc="notes_end")]
 
@@ -953,7 +1001,7 @@ class _Report:
                 cols = [self.cy]
             kinds = {i: k for i, (_, _, _, k) in enumerate(rec_rows) if k}
             block += [Spacer(1, 6), self.P("Reconciliation to accounting profit", "sub"),
-                      self.note_table([(lb, cy, py) for lb, cy, py, _ in rec_rows], header=True, cols=cols, kinds=kinds)]
+                      self.note_table([(lb, cy, py) for lb, cy, py, _ in rec_rows], header=True, cols=cols, kinds=kinds, keep_nil=True)]
         text = (self.data.get("note_text") or {}).get("tax") or \
             "Current tax is based on the taxable income worked out under the Inland Revenue Act No. 24 of 2017."
         return block + [Spacer(1, 4), self.P(escape(text), "nt")]
@@ -976,12 +1024,6 @@ class _Report:
                     out.append(self.P(escape(sec["text"]), "nt"))
                 out.append(self.note_table([(x["label"], _d(x["amount"]) if x["amount"] is not None else None,
                                              _d(x["comparative"]) if x["comparative"] is not None else None) for x in sec["rows"]]))
-            if self.entity == "company":
-                shares = self.data.get("shares_issued")
-                cap = self.L["capital"]
-                out += [Spacer(1, 7), self.P(escape(f"{no}.{len(rp['sections']) + 1} {cap}"), "sub")]
-                out.append(self.note_table([(f"{cap} – {shares}" if shares else cap, self._bs("share_capital"),
-                                             self._bs("share_capital", "comparative") if self.has_comp else None)]))
             return out
         amt, hc = self._bs, self.has_comp
         rows = []
@@ -992,11 +1034,8 @@ class _Report:
         if kmp:
             rows.append(("Key management compensation", sum((_d(ln["amount"]) for ln in kmp), ZERO),
                          sum((_d(ln.get("comparative")) for ln in kmp), ZERO) if hc else None))
-        shares = self.data.get("shares_issued")
-        cap = self.L["capital"]
-        rows.append((f"{cap} – {shares}" if shares and self.entity == "company" else cap, amt("share_capital"),
-                     amt("share_capital", "comparative") if hc else None))
-        return [self.note_head(no, self.L["related"]), self.note_table(rows), self.P(text("related", self.L["related_text"]), "nt")]
+        return [self.note_head(no, "Related party disclosures")] + ([self.note_table(rows)] if rows else []) + \
+            [self.P(text("related", self.L["related_text"]), "nt")]
 
     def ppe_schedule_note(self):
         """The PPE note from the depreciation schedule (AFIT, 24 Nov 2026), by category: the cost from the opening
@@ -1020,6 +1059,8 @@ class _Report:
         rows, kinds = [], {}
 
         def add(label, values=None, kind="line"):
+            if kind == "line" and values and all(v == "Nil" for v in values):
+                return  # Nil in every column (AFIT, 29 Nov 2026)
             kinds[len(rows)] = kind
             rows.append(["", self.P(f"<b>{escape(label)}</b>" if kind in ("head", "net") else escape(label), "cell")] + (values or [""] * len(cols)))
 
@@ -1089,6 +1130,8 @@ class _Report:
         rows, kinds = [], {}
 
         def add(label, values=None, kind="line"):
+            if kind == "line" and values and all(v == "Nil" for v in values):
+                return  # Nil in every column (AFIT, 29 Nov 2026)
             kinds[len(rows)] = kind
             rows.append(["", self.P(f"<b>{escape(label)}</b>" if kind in ("head", "net") else escape(label), "cell")] + (values or [""] * len(cols)))
 
@@ -1138,6 +1181,8 @@ class _Report:
                  ("ALIGN", (1, 1), (-1, 1), "CENTER"), ("BOTTOMPADDING", (0, 1), (-1, 1), 12)]
 
         def add(label, cy=None, py=None, kind="line"):
+            if kind == "line" and _all_nil([cy, py]):
+                return  # Nil in every column (AFIT, 29 Nov 2026)
             i = len(data)
             if kind == "head":
                 style.append(("TOPPADDING", (0, i), (-1, i), 12))
@@ -1287,3 +1332,29 @@ class _Report:
 def render(st: dict) -> bytes:
     """The financial statements as a PDF in AFIT's house format (the full set, or the income statement on its own)."""
     return _Report(st).build()
+
+
+# The notes' titles as the document shows them, for the footnote boxes on the screen (AFIT, 29 Nov 2026).
+SPECIAL_TITLES = {"pbt": "Profit before tax", "tax": "Income tax", "commitments": "Commitments", "contingencies": "Contingent liabilities",
+                  "events": "Events after the reporting period", "related": "Related party disclosures", "risk": "Financial risk management"}
+
+
+def document_notes(st: dict) -> list[dict]:
+    """The numbered notes of the financial statements: [{key, no, title}], each a place for the accountant's footnote."""
+    from .engine import fs as FS
+
+    if (st.get("financials") or {}).get("kind") != "company" or not st.get("statements"):
+        return []
+    try:
+        rep = _Report(st)
+    except Exception:  # noqa: BLE001 - the screen works without the boxes
+        return []
+    if not rep.full:
+        return []
+    seen, out = set(), []
+    for key, no in sorted(rep.notes.items(), key=lambda kv: kv[1]):
+        if no in seen:  # the directors' balance shares the related party note's number
+            continue
+        seen.add(no)
+        out.append({"key": key, "no": no, "title": SPECIAL_TITLES.get(key) or FS.HEADINGS.get(key, ("", key))[1]})
+    return out

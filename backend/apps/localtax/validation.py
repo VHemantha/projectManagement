@@ -262,6 +262,10 @@ def update(payload: dict) -> tuple[dict, dict]:
         # repayments, this year and last; key management compensation where it isn't in its own accounts.
         rp = raw["related_party"] if isinstance(raw["related_party"], dict) else {}
         data["related_party"] = {k: _money(rp.get(k), "Amount", errors, f"related_party.{k}") for k in RELATED_FIGURES if rp.get(k) not in (None, "")}
+    if "note_footnotes" in raw:
+        # a footnote under a note of the financial statements, by the note's key (AFIT, 29 Nov 2026); "" removes it
+        nf = raw["note_footnotes"] if isinstance(raw["note_footnotes"], dict) else {}
+        data["note_footnotes"] = {str(k)[:40]: str(v or "").strip()[:2000] for k, v in list(nf.items())[:60] if str(v or "").strip()}
     if "note_text" in raw:
         # The notes only the accountant can write (events after the reporting period, contingencies, related parties).
         nt = raw["note_text"] if isinstance(raw["note_text"], dict) else {}
