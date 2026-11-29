@@ -959,6 +959,30 @@ class _Report:
         return block + [Spacer(1, 4), self.P(escape(text), "nt")]
 
     def related_note(self, no, text):
+        """Related party disclosures in the firm's recommended format (AFIT, 29 Nov 2026): transactions with the
+        directors, outstanding balances, key management compensation - then the stated capital."""
+        rp = next((x for x in self.dp.get("notes") or [] if x.get("key") == "related"), None)
+        if rp and rp.get("sections"):
+            from reportlab.platypus import Spacer
+
+            out = [self.note_head(no, "Related party disclosures")]
+            for i, sec in enumerate(rp["sections"], start=1):
+                if i > 1:
+                    out.append(Spacer(1, 7))
+                out.append(self.P(escape(f"{no}.{i} {sec['title']}"), "sub"))
+                if sec.get("key") == "transactions" and rp.get("text"):
+                    out.append(self.P(escape(rp["text"]), "nt"))
+                elif sec.get("text"):
+                    out.append(self.P(escape(sec["text"]), "nt"))
+                out.append(self.note_table([(x["label"], _d(x["amount"]) if x["amount"] is not None else None,
+                                             _d(x["comparative"]) if x["comparative"] is not None else None) for x in sec["rows"]]))
+            if self.entity == "company":
+                shares = self.data.get("shares_issued")
+                cap = self.L["capital"]
+                out += [Spacer(1, 7), self.P(escape(f"{no}.{len(rp['sections']) + 1} {cap}"), "sub")]
+                out.append(self.note_table([(f"{cap} – {shares}" if shares else cap, self._bs("share_capital"),
+                                             self._bs("share_capital", "comparative") if self.has_comp else None)]))
+            return out
         amt, hc = self._bs, self.has_comp
         rows = []
         if self._has("shareholder_current_account"):

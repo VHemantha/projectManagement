@@ -126,7 +126,7 @@ export function QuestionnaireStage({ taskKey, state, onNext, section: initial = 
   const payload = () => ({ ...basics, data: { income: data.income ?? [], assets: data.assets ?? [], liabilities: data.liabilities ?? [],
     payments: data.payments ?? [], qualifying_payments: data.qualifying_payments ?? '', losses_bf: data.losses_bf ?? '',
     expected_skipped: !!data.expected_skipped, fs_scope: data.fs_scope ?? 'full', directors: data.directors ?? '',
-    company_secretary: data.company_secretary ?? '', shares_issued: data.shares_issued ?? '', disclosures: data.disclosures ?? {} }, stage: 'questionnaire' as const })
+    company_secretary: data.company_secretary ?? '', shares_issued: data.shares_issued ?? '', disclosures: data.disclosures ?? {}, related_party: data.related_party ?? {} }, stage: 'questionnaire' as const })
   const flush = (then?: () => void) => {
     if (timer.current) window.clearTimeout(timer.current)
     save.mutate(payload(), { onSuccess: () => (setDirty(false), then?.()) })
@@ -477,6 +477,8 @@ export function QuestionnaireStage({ taskKey, state, onNext, section: initial = 
                       <textarea aria-label={`Details: ${q.question}`} rows={3} placeholder={q.hint} value={a.details}
                         onChange={(ev) => set({ details: ev.target.value })} />
                     )}
+                    {q.key === 'related' && <RelatedPartyFigures value={data.related_party ?? {}} entity={basics.entity_type}
+                      onChange={(v) => setD({ related_party: v })} />}
                   </fieldset>
                 )
               })}
@@ -611,6 +613,38 @@ function LinesTable<T extends { kind: string; description: string; value: string
       </table>
       <Button variant="subtle" size="sm" onClick={() => onChange([...rows, { ...blank }])}><Plus size={14} /> Add</Button>
     </>
+  )
+}
+
+/** The related party note's figures the trial balance doesn't give (AFIT, 29 Nov 2026): the funds the directors advanced
+ * and the repayments, this year and last, and key management compensation where it isn't in its own accounts. Left
+ * blank, this year's advances or repayments are the net movement on the directors' balance. */
+function RelatedPartyFigures({ value, entity, onChange }: {
+  value: NonNullable<EngagementData['related_party']>; entity: string; onChange: (v: NonNullable<EngagementData['related_party']>) => void
+}) {
+  const people = { company: 'directors', partnership: 'partners', individual: 'proprietor' }[entity] ?? 'directors'
+  const rows: [string, 'advanced' | 'repaid' | 'kmp', 'advanced_py' | 'repaid_py' | 'kmp_py'][] = [
+    [`Funds advanced by ${people}`, 'advanced', 'advanced_py'], [`Repayments to ${people}`, 'repaid', 'repaid_py'],
+    ['Key management personnel compensation', 'kmp', 'kmp_py']]
+  return (
+    <div aria-label="Related party figures">
+      <span className={styles.hint}>
+        For the related party note. Left blank: this year&apos;s advances or repayments are the net movement on the {people}&apos; balance, and key
+        management compensation comes from the directors&apos; remuneration accounts.
+      </span>
+      <table className={styles.table}>
+        <thead><tr><th /><th className={styles.num}>This year</th><th className={styles.num}>Last year</th></tr></thead>
+        <tbody>
+          {rows.map(([label, cy, py]) => (
+            <tr key={cy}>
+              <th scope="row">{label}</th>
+              <td className={styles.cell}><input aria-label={`${label} this year`} inputMode="decimal" value={value[cy] ?? ''} onChange={(ev) => onChange({ ...value, [cy]: ev.target.value })} /></td>
+              <td className={styles.cell}><input aria-label={`${label} last year`} inputMode="decimal" value={value[py] ?? ''} onChange={(ev) => onChange({ ...value, [py]: ev.target.value })} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 

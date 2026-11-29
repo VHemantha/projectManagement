@@ -85,7 +85,8 @@ def test_capital_allowances_come_from_the_fixed_asset_register_with_balancing_ch
         {"id": "b", "description": "Van", "asset_class": "motor_vehicles", "cost": "500000", "ca_claimed_bf": "300000", "disposed": "2025-01-10",
          "proceeds": "350000"}]}, Rules("2024/25"))
     assert comp["taxable_income"] == D("5050000.00")  # 5,000,000 + 150,000 charge - 100,000 allowance
-    assert {ln["key"] for ln in comp["lines"]} >= {"bc_b", "far_a"}
+    # the schedule kept on its own, its totals linked to the computation (AFIT, 29 Nov 2026)
+    assert {ln["key"] for ln in comp["lines"]} >= {"bc_schedule", "ca_schedule"}
 
 
 def test_losses_are_used_oldest_first_and_carried_forward():

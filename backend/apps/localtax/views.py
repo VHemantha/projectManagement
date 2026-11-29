@@ -479,7 +479,7 @@ class ExportView(APIView):
 
         eng = _engagement(request, key)
         allowed = {"fs": ("pdf", "xlsx", "docx"), "report": ("pdf", "docx"), "computation": ("pdf", "xlsx"), "return": ("pdf", "xlsx"),
-                   "journals": ("pdf", "xlsx")}
+                   "journals": ("pdf", "xlsx"), "ca": ("pdf", "xlsx")}
         if fmt not in allowed.get(doc, ()):
             raise Http404
         st = S.state(eng, request.user)

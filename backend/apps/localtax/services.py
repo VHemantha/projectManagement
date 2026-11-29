@@ -196,6 +196,18 @@ def inputs(eng: TaxEngagement, fs_result: dict | None = None) -> dict:
         pbt = fs_result["pbt"] if fs_result else comp.get("pbt_manual") or "0"
         base = {"entity_type": eng.entity_type, "pbt": pbt, "add_backs": comp.get("add_backs") or [], "deductions": comp.get("deductions") or [],
                 "capital_allowances": comp.get("capital_allowances") or [], "special_income": comp.get("special_income") or []}
+        if fs_result and fs_result.get("kind") == "company":
+            # depreciation, amortisation, the provision for doubtful debts and gratuity, from the books (AFIT, 29 Nov 2026)
+            from .engine import tax_adjust as TA
+
+            std = TA.standard(fs_result.get("lines") or [], comp)
+            manual_dep = [a for a in base["add_backs"] if TA.DEP.search(str(a.get("label") or "")) or TA.AMORT.search(str(a.get("label") or ""))]
+            flags = list(std["flags"])
+            if manual_dep and any(f["key"] in ("depreciation", "amortisation") and f["on"] for f in std["found"]):
+                flags.append({"severity": "review", "text": "Depreciation is added back from the accounts and also entered by hand "
+                                                            f"({manual_dep[0].get('label')}): remove one, or switch the automatic line off."})
+            base.update(add_backs=std["add_backs"] + base["add_backs"], deductions=std["deductions"] + base["deductions"],
+                        auto_flags=flags, auto_found=_jsonable(std["found"]))
     history = data.get("loss_history") or []
     losses_bf = sum((Decimal(h["amount"]) for h in history if h.get("amount")), ZERO) if history else data.get("losses_bf") or "0"
     base.update({"qualifying_payments": data.get("qualifying_payments") or "0", "losses_bf": str(losses_bf), "loss_history": history,

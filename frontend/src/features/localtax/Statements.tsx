@@ -125,7 +125,19 @@ export function NotesView({ taskKey, state }: { taskKey: string; state: LocalTax
               <tbody>{n.rows.map((r) => <tr key={r.label}><th scope="row">{r.label}</th><td className={styles.num}>{money(r.amount)}</td></tr>)}</tbody>
             </table>
           )}
-          {n.text !== undefined && editing !== n.key && (
+          {n.sections?.map((sec, i) => (
+            <div key={sec.key} aria-label={`${n.no}.${i + 1} ${sec.title}`}>
+              <h5 style={{ margin: '8px 0 2px' }}>{n.no}.{i + 1} {sec.title}</h5>
+              {(sec.key === 'transactions' && n.text ? n.text : sec.text) && <p className={styles.muted} style={{ margin: '0 0 4px' }}>{sec.key === 'transactions' && n.text ? n.text : sec.text}</p>}
+              <table className={styles.table} aria-label={sec.title}>
+                <thead><tr><th /><th className={styles.num}>Current year</th><th className={styles.num}>Comparative</th></tr></thead>
+                <tbody>
+                  {sec.rows.map((r) => <tr key={r.label}><th scope="row">{r.label}</th><td className={styles.num}>{money(r.amount)}</td><td className={styles.num}>{money(r.comparative)}</td></tr>)}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          {n.text !== undefined && editing !== n.key && !(n.sections?.length && !n.text) && (
             <p className={n.to_complete ? styles.hint : undefined} style={{ margin: 0 }}>
               {n.text}{' '}
               {n.editable && <Button size="sm" variant="subtle" onClick={() => { setEditing(n.key); setText(n.to_complete ? '' : n.text ?? '') }}><PenLine size={12} /> Write</Button>}

@@ -24,6 +24,9 @@ export interface AssetLine { id?: string; kind: string; description: string; val
 export interface LiabilityLine { id?: string; kind: string; description: string; value: string; lender?: string; notes?: string; source?: string }
 export interface PaymentLine { id?: string; type: string; amount: string; date: string; reference: string; creditable?: boolean | null; source?: string }
 export interface CompLine { id?: string; label: string; amount: string; note?: string; source?: string }
+export type StandardAdjustmentKey = 'depreciation' | 'amortisation' | 'doubtful_debts' | 'gratuity_expense' | 'gratuity_paid'
+/** An adjustment the computation takes from the books: depreciation, amortisation, doubtful debts, gratuity (AFIT, 29 Nov 2026). */
+export interface StandardAdjustment { key: StandardAdjustmentKey; label: string; side: 'add' | 'deduct'; amount: Money; why: string; on: boolean; accounts: string[]; how?: string }
 export interface CapitalAllowance { id?: string; label: string; asset_class: string; cost: string; amount: string }
 export interface SpecialIncome { id?: string; label: string; amount: string; rate_key: string }
 
@@ -39,7 +42,11 @@ export interface EngagementData {
   qualifying_payments?: string
   losses_bf?: string
   expected_skipped?: boolean
-  computation?: { add_backs?: CompLine[]; deductions?: CompLine[]; capital_allowances?: CapitalAllowance[]; special_income?: SpecialIncome[]; pbt_manual?: string }
+  computation?: { add_backs?: CompLine[]; deductions?: CompLine[]; capital_allowances?: CapitalAllowance[]; special_income?: SpecialIncome[]; pbt_manual?: string
+    /** standard adjustments from the books switched off, and the gratuity paid where the books can't show it (AFIT, 29 Nov 2026) */
+    auto_off?: StandardAdjustmentKey[]; gratuity_paid?: string }
+  /** the related party note's figures the books don't give (AFIT, 29 Nov 2026) */
+  related_party?: Partial<Record<'advanced' | 'advanced_py' | 'repaid' | 'repaid_py' | 'kmp' | 'kmp_py', string>>
   return_overrides?: Record<string, string | null>
   fixed_assets?: FixedAsset[]
   loss_history?: LossYear[]
@@ -173,6 +180,7 @@ export interface Computation {
   rules: { rule: string; ref: string; validated: boolean; value: unknown; reviewed_by?: string }[]
   unvalidated: boolean
   capital_allowance_schedule?: CaSchedule | null
+  standard_adjustments?: StandardAdjustment[]
   loss_schedule?: { rows: { ya: string; bf: Money; utilised: Money; cf: Money; current?: boolean }[]; totals: { bf: Money; utilised: Money; cf: Money } }
 }
 export interface CaRow { id: string; description: string; asset_class: string; label: string; cost: Money; claimed_bf: Money; wdv_bf: Money; rate: Money; allowance: Money; balancing_charge: Money; balancing_allowance: Money; wdv_cf: Money; disposed: string; manual?: boolean; ref: string }
@@ -181,7 +189,9 @@ export interface Check { label: string; passed: boolean; difference: Money }
 /** A cash flow line; comparative: last year's figure from last year's statement of cash flows (28 Nov 2026). */
 export interface CashRow { label: string; amount: Money; note: string; comparative?: Money; prior_only?: boolean }
 export interface CashSection { key: string; title: string; rows: CashRow[]; subtotal: { label: string; amount: Money; comparative?: Money } | null; after?: CashRow[]; total: { label: string; amount: Money; comparative?: Money } }
-export interface Note { no: number; key: string; title: string; text?: string; to_complete?: boolean; editable?: boolean; total?: Money; total_comparative?: Money; lines?: { code: string; name: string; amount: Money; comparative: Money }[]; rows?: { label: string; amount: Money }[]; policies?: { key: string; title: string; text: string; standard: boolean }[] }
+export interface Note { no: number; key: string; title: string; text?: string; to_complete?: boolean; editable?: boolean; total?: Money; total_comparative?: Money; lines?: { code: string; name: string; amount: Money; comparative: Money }[]; rows?: { label: string; amount: Money }[]; policies?: { key: string; title: string; text: string; standard: boolean }[]
+  /** the related party note's parts (AFIT, 29 Nov 2026) */
+  sections?: { key: string; title: string; text: string; rows: { label: string; amount: Money | null; comparative: Money | null }[] }[] }
 export interface Statements {
   scope?: 'income_statement' | 'full'
   equity: null | { rows: { label: string; share_capital: Money; reserves: Money; retained_earnings: Money; total: Money; kind?: string }[]; check: Check; notes: string[] }
@@ -557,7 +567,7 @@ export function useDecideExtraction(key: string) {
 }
 
 /** A document (fs, computation or return) as PDF or Excel, saved by the browser - or, for a preview, opened. */
-export async function downloadLocalTax(key: string, doc: 'fs' | 'computation' | 'return' | 'journals' | 'report', fmt: 'pdf' | 'xlsx' | 'docx', open = false) {
+export async function downloadLocalTax(key: string, doc: 'fs' | 'computation' | 'return' | 'journals' | 'report' | 'ca', fmt: 'pdf' | 'xlsx' | 'docx', open = false) {
   const res = await apiClient.get<Blob>(`${base(key)}export/${doc}.${fmt}`, { responseType: 'blob' })
   const url = URL.createObjectURL(res.data)
   if (open) {

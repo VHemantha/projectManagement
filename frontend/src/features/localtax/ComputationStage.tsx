@@ -7,7 +7,17 @@ import { ReversePanel } from './Adjustments'
 import { FixedAssetRegister, LossHistory } from './Schedules'
 import { AiAssistant, Alerts, SectionNav, StageControls } from './Shared'
 import { extractErrorMessage } from '@/api/errors'
-import { type AiItems, type CompLine, type LocalTaxState, downloadLocalTax, money, useAiAgent, useSaveLocalTax } from '@/api/localTax'
+import {
+  type AiItems,
+  type CompLine,
+  type LocalTaxState,
+  type StandardAdjustment,
+  type StandardAdjustmentKey,
+  downloadLocalTax,
+  money,
+  useAiAgent,
+  useSaveLocalTax,
+} from '@/api/localTax'
 import { UpdateButton } from './Update'
 import { Button } from '@/design-system'
 
@@ -99,10 +109,24 @@ export function ComputationStage({ taskKey, state, onNext, onBack, onQuestionnai
               </div>
             </>
           ) : section === 'add_backs' || section === 'deductions' ? (
+            <>
+            {company && <StandardAdjustments items={comp.standard_adjustments ?? []} off={c.auto_off ?? []} gratuityPaid={c.gratuity_paid ?? ''}
+              busy={save.isPending} onSave={(patch) => setComp(patch)} />}
             <LineEditor title={section === 'add_backs' ? 'Add backs (disallowable expenses)' : 'Allowable deductions not in the accounts'}
               rows={(c[section] ?? []) as CompLine[]} onSave={(rows) => setComp({ [section]: rows })} busy={save.isPending} />
+            </>
           ) : section === 'capital_allowances' ? (
             <>
+              <div className={styles.actions} style={{ justifyContent: 'space-between' }}>
+                <span className={styles.hint}>
+                  The capital allowance schedule is prepared and kept here, on its own. The computation takes its totals: the line
+                  “Capital allowances (per the capital allowance schedule)”.
+                </span>
+                <span className={styles.actions}>
+                  <Button size="sm" variant="secondary" onClick={() => void downloadLocalTax(taskKey, 'ca', 'pdf')}><Download size={13} /> Schedule (PDF)</Button>
+                  <Button size="sm" variant="secondary" onClick={() => void downloadLocalTax(taskKey, 'ca', 'xlsx')}><FileSpreadsheet size={13} /> Schedule (Excel)</Button>
+                </span>
+              </div>
               <FixedAssetRegister rows={e.data.fixed_assets ?? []} schedule={comp.capital_allowance_schedule}
                 onSave={(rows) => save.mutate({ data: { fixed_assets: rows }, stage: 'computation' })} busy={save.isPending} />
               <CapitalAllowances rows={c.capital_allowances ?? []} onSave={(rows) => setComp({ capital_allowances: rows })} busy={save.isPending} />
@@ -220,6 +244,45 @@ export function ComputationStage({ taskKey, state, onNext, onBack, onQuestionnai
         <Button variant="primary" onClick={onNext}>Next: Draft Tax Return <ArrowRight size={14} /></Button>
       </div>
     </>
+  )
+}
+
+/** The adjustments the computation takes from the books (AFIT, 29 Nov 2026): depreciation, amortisation, the provision for
+ * doubtful debts and the gratuity expense added back, the gratuity paid deducted - each with the accounts it comes
+ * from, and each can be switched off; the gratuity paid can be entered where the books can't show it. */
+function StandardAdjustments({ items, off, gratuityPaid, busy, onSave }: {
+  items: StandardAdjustment[]; off: StandardAdjustmentKey[]; gratuityPaid: string; busy: boolean
+  onSave: (patch: { auto_off?: StandardAdjustmentKey[]; gratuity_paid?: string }) => void
+}) {
+  const [paid, setPaid] = useState(gratuityPaid)
+  const toggle = (k: StandardAdjustmentKey) => onSave({ auto_off: off.includes(k) ? off.filter((x) => x !== k) : [...off, k] })
+  return (
+    <section aria-label="From the books" style={{ marginBottom: 14 }}>
+      <h3 className={styles.cardTitle}>From the books</h3>
+      <p className={styles.hint} style={{ margin: 0 }}>Found in the profit or loss accounts by their names, and in the computation as shown. Untick one to leave it out.</p>
+      {items.length === 0 ? <p className={styles.muted}>No depreciation, amortisation, doubtful debt or gratuity accounts found.</p> : (
+        <table className={styles.table} aria-label="Adjustments from the books">
+          <thead><tr><th /><th>Adjustment</th><th>From</th><th className={styles.num}>Amount (LKR)</th></tr></thead>
+          <tbody>
+            {items.map((it) => (
+              <tr key={it.key} data-off={!it.on || undefined}>
+                <td><input type="checkbox" aria-label={`Use: ${it.label}`} checked={it.on} disabled={busy} onChange={() => toggle(it.key)} /></td>
+                <th scope="row">{it.side === 'add' ? 'Add back: ' : 'Deduct: '}{it.label}<div className={styles.muted}>{it.why}</div></th>
+                <td className={styles.muted}>{it.accounts.join('; ') || 'Entered'}{it.how && it.how !== 'entered' ? ` (${it.how})` : ''}</td>
+                <td className={styles.num}>{it.side === 'deduct' ? money(-Number(it.amount)) : money(it.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className={styles.actions}>
+        <label className={styles.field} style={{ maxWidth: 260 }}>
+          <span>Gratuity paid in the year (blank: from the gratuity note)</span>
+          <input aria-label="Gratuity paid in the year" inputMode="decimal" value={paid} onChange={(ev) => setPaid(ev.target.value)} />
+        </label>
+        <Button size="sm" variant="secondary" disabled={busy || paid === gratuityPaid} onClick={() => onSave({ gratuity_paid: paid })}>Save</Button>
+      </div>
+    </section>
   )
 }
 

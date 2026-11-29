@@ -59,6 +59,19 @@ def _rows(doc: str, eng, st: dict) -> tuple[str, list[tuple[str, list[list], lis
         sections += depth_sections(st.get("statements") or {}, year)
         sections.append(("Checks", checks, ["Check", "Result"]))
         return "Financial statements", sections
+    if doc == "ca":
+        far = (st.get("computation") or {}).get("capital_allowance_schedule")
+        if not far or not far.get("rows"):
+            return "Capital allowance schedule", [("Not ready", [["Enter the fixed asset register (Tax Computation › Capital Allowances)."]], ["Note"])]
+        rows = [[r["description"], r["label"], r["acquired"], _m(r["cost"]), _m(r["claimed_bf"]), _m(r["wdv_bf"]),
+                 f"{r['rate'] * 100:g}%" if r.get("rate") is not None else "", _m(r["allowance"]),
+                 _m(r["balancing_charge"] - r["balancing_allowance"]) if r["disposed"] else "", _m(r["wdv_cf"])] for r in far["rows"]]
+        t = far["totals"]
+        rows.append(["Total", "", "", _m(t["cost"]), _m(t["claimed_bf"]), "", "", _m(t["allowance"]),
+                     _m(t["balancing_charge"] - t["balancing_allowance"]), _m(t["wdv_cf"])])
+        return "Capital allowance schedule", [(f"Capital allowance schedule - YA {e['year_of_assessment']} (to the tax computation)", rows,
+                                               ["Asset", "Class", "Acquired", "Cost", "Claimed before", "Tax WDV b/f", "Rate", "Allowance",
+                                                "Balancing charge / (allowance)", "Tax WDV c/f"])]
     if doc == "computation":
         comp = st.get("computation")
         if not comp:

@@ -96,6 +96,8 @@ def income_item(i: dict, key: str, errors: dict) -> dict:
 
 
 DISCLOSURE_KEYS = ("commitments", "contingencies", "events", "related", "risk")
+AUTO_KEYS = ("depreciation", "amortisation", "doubtful_debts", "gratuity_expense", "gratuity_paid")
+RELATED_FIGURES = ("advanced", "advanced_py", "repaid", "repaid_py", "kmp", "kmp_py")
 
 
 def update(payload: dict) -> tuple[dict, dict]:
@@ -221,6 +223,10 @@ def update(payload: dict) -> tuple[dict, dict]:
         line = lambda i, k: {"id": _id(i.get("id")), "label": _text(i.get("label"), 200), "amount": _money(i.get("amount"), "Amount", errors, f"{k}.amount"),  # noqa: E731
                              "note": _text(i.get("note"), 500), "source": _text(i.get("source"), 200)}
         comp = {}
+        if "auto_off" in c:  # standard adjustments from the books the accountant switched off (AFIT, 29 Nov 2026)
+            comp["auto_off"] = [k for k in (c.get("auto_off") or []) if k in AUTO_KEYS]
+        if "gratuity_paid" in c:
+            comp["gratuity_paid"] = _money(c.get("gratuity_paid"), "Gratuity paid", errors, "computation.gratuity_paid")
         for name in ("add_backs", "deductions"):
             if name in c:
                 comp[name] = _items(c[name], f"computation.{name}", errors, line)
@@ -251,6 +257,11 @@ def update(payload: dict) -> tuple[dict, dict]:
         data["disclosures"] = {k: {"answer": v.get("answer") if v.get("answer") in ("yes", "no") else "",
                                    "details": " ".join(str(v.get("details") or "").split())[:4000]}
                                for k, v in dc.items() if k in DISCLOSURE_KEYS and isinstance(v, dict)}
+    if "related_party" in raw:
+        # The related party note's figures the books don't give (AFIT, 29 Nov 2026): funds the directors advanced and the
+        # repayments, this year and last; key management compensation where it isn't in its own accounts.
+        rp = raw["related_party"] if isinstance(raw["related_party"], dict) else {}
+        data["related_party"] = {k: _money(rp.get(k), "Amount", errors, f"related_party.{k}") for k in RELATED_FIGURES if rp.get(k) not in (None, "")}
     if "note_text" in raw:
         # The notes only the accountant can write (events after the reporting period, contingencies, related parties).
         nt = raw["note_text"] if isinstance(raw["note_text"], dict) else {}

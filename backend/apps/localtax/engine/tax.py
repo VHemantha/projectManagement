@@ -104,14 +104,17 @@ def _company(inputs: dict, rules: Rules) -> dict:
         amount = d(a.get("amount"))
         add_total += amount
         lines.append(line(f"add_{a.get('id', '')}", a.get("label", "Add back"), amount, level=1, note=a.get("note", ""), source=a.get("source", "")))
+    flags += inputs.get("auto_flags") or []
+    # The capital allowance schedule is prepared and kept on its own (AFIT, 29 Nov 2026): the computation takes its totals,
+    # one line each, linked to it.
     far = SC.capital_allowances(inputs.get("fixed_assets") or [], rules) if inputs.get("fixed_assets") else None
     if far:
         flags += far["flags"]
-        for r in far["rows"]:
-            if r["balancing_charge"]:
-                add_total += r["balancing_charge"]
-                lines.append(line(f"bc_{r['id']}", f"Balancing charge - {r['description']} (disposed)", r["balancing_charge"], level=1,
-                                  rule="capital_allowances.balancing", source="Fixed asset register"))
+        charge = far["totals"]["balancing_charge"]
+        if charge:
+            add_total += charge
+            lines.append(line("bc_schedule", "Balancing charges (per the capital allowance schedule)", charge, level=1,
+                              rule="capital_allowances.balancing", source="Capital allowance schedule"))
     lines.append(line("total_add", "Total add backs", add_total, kind="subtotal"))
     lines.append(line("ded_head", "Less: allowable deductions", None, kind="head"))
     ded_total = ZERO
@@ -133,15 +136,17 @@ def _company(inputs: dict, rules: Rules) -> dict:
         ref = (rules.rule("capital_allowances", rule_key) or {}).get("ref", "") if rule_key else ""
         lines.append(line(f"ca_{ca.get('id', '')}", f"Capital allowance - {ca.get('label') or rule_key}", -amount, level=1, rule=f"capital_allowances.{rule_key}",
                           ref=ref))
-    for r in (far or {}).get("rows") or []:
-        if r["allowance"]:
-            ded_total += r["allowance"]
-            lines.append(line(f"far_{r['id']}", f"Capital allowance - {r['description']}", -r["allowance"], level=1,
-                              rule=f"capital_allowances.{r['asset_class']}", ref=r["ref"], source="Fixed asset register"))
-        if r["balancing_allowance"]:
-            ded_total += r["balancing_allowance"]
-            lines.append(line(f"ba_{r['id']}", f"Balancing allowance - {r['description']} (disposed)", -r["balancing_allowance"], level=1,
-                              rule="capital_allowances.balancing", source="Fixed asset register"))
+    if far:
+        allowances = far["totals"]["allowance"]
+        if allowances:
+            ded_total += allowances
+            lines.append(line("ca_schedule", "Capital allowances (per the capital allowance schedule)", -allowances, level=1,
+                              note=f"{sum(1 for r in far['rows'] if r['allowance'])} asset(s): see the capital allowance schedule.",
+                              source="Capital allowance schedule"))
+        if far["totals"]["balancing_allowance"]:
+            ded_total += far["totals"]["balancing_allowance"]
+            lines.append(line("ba_schedule", "Balancing allowances (per the capital allowance schedule)", -far["totals"]["balancing_allowance"], level=1,
+                              rule="capital_allowances.balancing", source="Capital allowance schedule"))
     statutory = pbt + add_total - ded_total
     qp = min(d(inputs.get("qualifying_payments")), max(statutory, ZERO))
     if qp:
@@ -190,6 +195,7 @@ def _company(inputs: dict, rules: Rules) -> dict:
     return _finish(lines, flags, tax, taxable, creditable, final, rules, {"loss_for_year": q(loss), "pbt": q(pbt),
                                                                           "total_add_backs": q(add_total), "total_deductions": q(ded_total),
                                                                           "capital_allowance_schedule": far,
+                                                                          "standard_adjustments": inputs.get("auto_found") or [],
                                                                           "loss_schedule": SC.losses(inputs.get("loss_history"), inputs.get("losses_bf"),
                                                                                                      losses, loss, rules.year)})
 

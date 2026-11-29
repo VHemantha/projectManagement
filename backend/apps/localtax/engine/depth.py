@@ -305,7 +305,16 @@ def notes(fin: dict, engagement: dict, comp: dict | None = None, rate: Decimal |
             details = answer.get("details", "") if answer.get("answer") == "yes" else ""
             answered = bool(answer.get("answer"))
         text = written or details or NIL_WORDING[key]
-        out.append({"no": n, "key": key, "title": title, "text": text, "to_complete": not (written or answered), "editable": True})
+        item = {"no": n, "key": key, "title": title, "text": text, "to_complete": not (written or answered), "editable": True}
+        if key == "related":
+            # 18.1 transactions with directors, 18.2 outstanding balances, 18.3 key management compensation (AFIT, 29 Nov 2026)
+            from . import related as RP
+
+            rp = RP.note(fin.get("lines") or fin.get("tb") or [], data, engagement.get("entity_type") or "company", bool(fin.get("has_comparative")))
+            if rp:
+                item.update(title="Related party disclosures", sections=rp["sections"], text=written or details or "",
+                            to_complete=False)
+        out.append(item)
         n += 1
     return out
 
