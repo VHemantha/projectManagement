@@ -32,7 +32,7 @@ from .budget import usage_from_message
 from .config import Settings
 from . import keydocs as K
 from .evidence import evidence_from, file_evidence
-from .llm import get_model, model_id, stop_reason, text_of
+from .llm import invoke_precheck, model_id, stop_reason, text_of
 from .prompting import system_message
 from .rules import _block_for
 from .learn import lesson_text
@@ -325,11 +325,15 @@ class Unusable(ValueError):
 
 
 def call_model(body: str, settings: Settings) -> tuple[dict, dict]:
-    message = get_model("precheck", settings).invoke(
-        [system_message("precheck", system_text(), settings), HumanMessage(content=body)],
+    message = invoke_precheck(
+        [system_message("precheck", system_text(), settings), HumanMessage(content=body)], settings,
         output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
     )
     usage = usage_from_message(message)
+    first = (message.response_metadata or {}).get("first_usage") or {}
+    for k, v in first.items():  # the call that ran out of room is paid for too
+        if isinstance(v, (int, float)):
+            usage[k] = usage.get(k, 0) + v
     if stop_reason(message) in ("refusal", "max_tokens"):
         raise Unusable(f"The pre-check model stopped early ({stop_reason(message)}).", usage)
     try:

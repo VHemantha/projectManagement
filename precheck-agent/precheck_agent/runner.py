@@ -164,10 +164,78 @@ def fail_orphans() -> int:
     return len(orphans)
 
 
+# Runs that read documents take their turn (AFIT, 4 Dec 2026): on the 2 GB server two at once went past the
+# service's memory limit and the kernel stopped the service - and with it every run under way.
+_slots: threading.BoundedSemaphore | None = None
+_waiting: list[str] = []
+
+
+def _run_slots() -> threading.BoundedSemaphore:
+    global _slots
+    with _lock:
+        if _slots is None:
+            _slots = threading.BoundedSemaphore(max(1, get_settings().max_parallel_runs))
+        return _slots
+
+
+def _give_back_memory() -> None:
+    """After a run: what it read is freed and handed back to the system, so the service does not keep the
+    high-water mark of its largest run for ever."""
+    import ctypes
+    import gc
+
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # not glibc (Windows, macOS): nothing to trim
+        pass
+
+
+def run_in_turn(run_id: str, job_id: str, mode: str = "precheck", options: dict | None = None) -> dict:
+    """Wait for a free slot (the card says it is waiting), then run; a run stopped while it waits never starts."""
+    slots, s = _run_slots(), get_settings()
+    if not slots.acquire(blocking=False):
+        get_store().save_run(run_id, job_id, "running")  # a restart while waiting reports it as interrupted
+        with _lock:
+            _waiting.append(run_id)
+        waited = 0.0
+        try:
+            while True:
+                with _lock:
+                    ahead = _waiting.index(run_id) if run_id in _waiting else 0
+                    stopped = run_id in _cancelled
+                if stopped:
+                    with _lock:
+                        _cancelled.discard(run_id)
+                    return _fail(run_id, job_id, "Stopped by a person before it started. Nothing was changed.")
+                if waited == 0 or int(waited) % 60 == 0:
+                    try:
+                        get_pm().send_event(run_id, {"type": "ai_precheck.progress", "job_id": job_id, "stage": "read", "state": "running",
+                                                     "label": "Waiting for another AI run to finish" + (f" ({ahead} ahead)" if ahead else ""),
+                                                     "counts": {}})
+                    except PMError:
+                        pass
+                if slots.acquire(timeout=5):
+                    break
+                waited += 5
+                if waited >= s.queue_wait_s:
+                    return _fail(run_id, job_id, f"Waited over {s.queue_wait_s // 60} minutes for other AI runs to finish, so it was not "
+                                                 "started. Nothing was changed. Please run it again.")
+        finally:
+            with _lock:
+                if run_id in _waiting:
+                    _waiting.remove(run_id)
+    try:
+        return execute(run_id, job_id, mode, options)
+    finally:
+        slots.release()
+        _give_back_memory()
+
+
 def start(job_id: str, run_id: str | None = None, mode: str = "precheck", options: dict | None = None) -> str:
-    """Start a run in the background and return its id at once."""
+    """Start a run in the background and return its id at once; it takes its turn (run_in_turn)."""
     run_id = run_id or new_run_id()
-    threading.Thread(target=execute, args=(run_id, job_id, mode, options), name=f"precheck-{run_id[:8]}", daemon=True).start()
+    threading.Thread(target=run_in_turn, args=(run_id, job_id, mode, options), name=f"precheck-{run_id[:8]}", daemon=True).start()
     return run_id
 
 

@@ -299,6 +299,27 @@ def prefix_is_cacheable(role: str, prefix_text: str, settings: Settings | None =
     return est_tokens(prefix_text) >= s.cache_min_tokens[family(model_id(role, s))]
 
 
+def invoke_precheck(messages: list, settings: Settings, **kwargs) -> AIMessage:
+    """The pre-check model (Opus), asked once more at a lower effort when its answer ran out of room: thinking counts
+    toward max_tokens, so less of it leaves room for the answer (AFIT, 4 Dec 2026)."""
+    message = get_model("precheck", settings).invoke(messages, **kwargs)
+    if stop_reason(message) == "max_tokens" and settings.precheck_retry_effort and settings.precheck_retry_effort != settings.precheck_effort:
+        retry = settings.model_copy(update={"precheck_effort": settings.precheck_retry_effort})
+        first = usage_from_message_safe(message)
+        message = get_model("precheck", retry).invoke(messages, **kwargs)
+        message.response_metadata = {**(message.response_metadata or {}), "retried_after_max_tokens": True, "first_usage": first}
+    return message
+
+
+def usage_from_message_safe(message: AIMessage) -> dict:
+    from .budget import usage_from_message
+
+    try:
+        return usage_from_message(message)
+    except Exception:  # noqa: BLE001 - the retry goes ahead without the first call's usage
+        return {}
+
+
 def text_of(message: AIMessage) -> str:
     return message.content if isinstance(message.content, str) else "".join(
         b.get("text", "") for b in message.content if isinstance(b, dict) and b.get("type") == "text"

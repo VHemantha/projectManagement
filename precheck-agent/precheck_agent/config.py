@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     precheck_effort: str = "medium"
     precheck_max_tokens: int = 16_000
     precheck_timeout: int = 600
+    # When an answer still runs out of room, it is asked once more at this effort: less thinking leaves more of
+    # max_tokens for the answer (4 Dec 2026: a 97-document job stopped at max_tokens three times in a row).
+    precheck_retry_effort: str = "low"
+    # Runs that read documents (pre-check, guide, review, WP Agent) at a time. On the 2 GB server two at once went
+    # past the service's memory limit and both were killed (4 Dec 2026); the rest wait their turn.
+    max_parallel_runs: int = 1
+    queue_wait_s: int = 3600  # a run waiting longer than this for its turn is stopped
     # A whole run (pre-check, guide, review, draft) is stopped after this long, so it can never
     # run on without end. Checked between steps; each step has its own timeouts.
     run_deadline_s: int = 2400

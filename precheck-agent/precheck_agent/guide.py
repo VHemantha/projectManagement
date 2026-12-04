@@ -29,7 +29,7 @@ from langchain_core.messages import HumanMessage
 from . import precheck as P
 from .budget import usage_from_message
 from .config import Settings
-from .llm import get_model, model_id, stop_reason, text_of
+from .llm import invoke_precheck, model_id, stop_reason, text_of
 from .prompting import system_message
 from .skills_loader import get_skill
 from .textutil import clip_words, sha
@@ -146,11 +146,15 @@ def cache_key(client_id: str, job_id: str, body: str, settings: Settings) -> str
 
 
 def call_model(body: str, settings: Settings) -> tuple[dict, dict]:
-    message = get_model("precheck", settings).invoke(
-        [system_message("precheck", system_text(), settings), HumanMessage(content=body)],
+    message = invoke_precheck(
+        [system_message("precheck", system_text(), settings), HumanMessage(content=body)], settings,
         output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
     )
     usage = usage_from_message(message)
+    first = (message.response_metadata or {}).get("first_usage") or {}
+    for k, v in first.items():  # the call that ran out of room is paid for too
+        if isinstance(v, (int, float)):
+            usage[k] = usage.get(k, 0) + v
     if stop_reason(message) in ("refusal", "max_tokens"):
         raise P.Unusable(f"The guide model stopped early ({stop_reason(message)}).", usage)
     try:
