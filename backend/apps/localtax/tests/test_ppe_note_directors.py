@@ -54,20 +54,47 @@ def test_several_classes_with_a_total_and_disposals_only_when_there_are_some(wor
         ("1510", "Motor vehicles - cost", "2000000", "2000000", "ppe"), ("1511", "Motor vehicles - accumulated depreciation", "-900000", "-500000", "ppe"),
         ("1520", "Office equipment - cost", "2500000", "500000", "ppe"), ("1521", "Office equipment - accumulated depreciation", "-500000", "-500000", "ppe")]
     c = api(world.pat)
-    load(c, world.url, tb)
+    st = load(c, world.url, tb)
     rows = ppe_table(document(c, world.url))
     assert rows[0][-1] == "Total" and len(rows[0]) == 5
     assert "Disposals" not in [r[1] for r in rows]
-    adds = next(r for r in rows if r[1] == "Additions")
-    assert adds[2:] == ["Nil", "2,000,000", "2,000,000"]
+    # the figures are the PPE section's (AFIT, 9 Dec 2026), category by category, as the screen shows them - not yet approved
+    st = c.get(world.url).data
+    assert st["ppe"]["status"] == "not_approved"
+    cats = st["ppe"]["schedule"]["categories"]
+    assert [x.replace("\n", " ") for x in rows[0][2:-1]] == [x["label"] for x in cats]
+    from decimal import Decimal as D
+
+    from apps.localtax.fs_report import r as fmt
+
+    def line(label, nth=0):
+        return [x for x in rows if x[1] == label][nth][2:]
+
+    def figures(fn):
+        xs = [D(str(fn(x))) for x in cats]
+        return [fmt(v) for v in xs] + [fmt(sum(xs))]
+
+    assert line("Cost", 1) == figures(lambda x: x["cost"]["closing"])
+    assert line("Depreciation charge") == figures(lambda x: -D(str(x["accumulated"]["charge"])))
+    assert line("Additions") == figures(lambda x: x["cost"]["additions"])
 
 
-def test_without_last_years_balances_the_movement_carries_the_balance(world):  # noqa: F811
+def test_every_category_the_ppe_section_shows_is_in_the_note(world):  # noqa: F811
+    names = ["Land", "Buildings", "Plant and machinery", "Furniture and fittings", "Office equipment", "Computers", "Motor vehicles"]
+    tb = [x for x in TB if x[0] not in ("1510", "1511", "1100")]
+    for i, n in enumerate(names):
+        tb += [(f"15{i}0", f"{n} - cost", "100000", "100000", "ppe"), (f"15{i}1", f"{n} - accumulated depreciation", "-10000", "-10000", "ppe")]
+    # cash takes whatever keeps the trial balance balanced, both years
+    tb.append(("1100", "Cash at bank", str(-sum(int(x[2]) for x in tb)), str(-sum(int(x[3]) for x in tb)), "cash"))
     c = api(world.pat)
-    load(c, world.url, comparatives=False)
-    rows = ppe_table(document(c, world.url))
-    assert [r[1] for r in rows[1:]] == PPE_ROWS
-    assert rows[2][2] == "Nil" and next(r for r in rows if r[1] == "Additions")[2] == "2,000,000"
+    load(c, world.url, tb)
+    cats = c.get(world.url).data["ppe"]["schedule"]["categories"]
+    assert len(cats) == 7  # none merged into "Other assets"
+    d = document(c, world.url)
+    heads = [" ".join(cell.text.split()) for t in d.tables if any(r.cells[1].text.strip() == "Opening net book value" for r in t.rows)
+             for cell in t.rows[0].cells[2:]]
+    assert [h for h in heads if h != "Total"] == [x["label"] for x in cats]
+    assert heads[-1] == "Total" and heads.count("Total") == 1  # eight columns: two tables, the total in the last
 
 
 @pytest.mark.parametrize("count, names, expected", [

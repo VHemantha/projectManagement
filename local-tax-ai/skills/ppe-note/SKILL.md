@@ -8,16 +8,19 @@ metadata:
 # The property, plant and equipment note
 
 Every Local client's PPE note has this one layout. The code (backend/apps/localtax/fs_report.py, `ppe_fixed`) builds it.
-Every figure comes from the books or the depreciation schedule, never from the AI. Use this skill when you:
+Its categories and figures are the ones the PPE & Depreciation section shows: the depreciation schedule, category by
+category, whether or not it is approved yet. Only when there is no schedule does it fall back to the trial balance's PPE
+accounts. Every figure is worked out by code, never by the AI. Use this skill when you:
 - read last year's PPE note;
 - sort PPE accounts into asset classes;
 - explain the note to an accountant.
 
 ## Columns
 
-One column per asset class, in the client's order, then **Total**. Examples are Land & buildings, Plant & machinery,
-Office equipment and Motor vehicles. Use at most five classes; any smaller classes beyond the first four go into
-"Other assets". With a single class there is no Total column.
+One column per category the PPE section shows, in its order, then **Total**. Examples are Land & buildings, Plant &
+machinery, Office equipment and Motor vehicles. Every category is shown; none is merged into another. With more than
+six categories, the note runs over several tables of up to six categories each, with the Total in the last one. With
+a single category there is no Total column.
 
 ## Rows, always in this order
 
@@ -39,7 +42,8 @@ Office equipment and Motor vehicles. Use at most five classes; any smaller class
 
 - **Fixed rows.** Every row is shown even when its figures are Nil, unlike the other notes. Disposals is the one
   exception: it appears only when there were disposals.
-- **Highlighted rows.** The three net book amount rows are bold and shaded.
+- **Highlighted rows.** The three net book amount rows are bold and shaded in the same light grey as every other
+  highlight in the financial statements.
 - **Brackets.** Accumulated depreciation, disposals and the depreciation charge are shown in brackets.
 - **Nil, never blank.** A figure that is zero reads "Nil".
 - **No prior-year balances.** The "At [last year end]" figures are Nil and the year's movements carry the whole

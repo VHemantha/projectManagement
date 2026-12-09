@@ -924,8 +924,10 @@ class _Report:
                 block = self.tax_note(no)
             elif h == "ppe":
                 v = fin["bs"]["ppe"]
-                table = self.ppe_schedule_note() or self.ppe_note(v)
-                block = [self.note_head(no, labels[h]), table or self.note_table(acc(v["lines"], 1), (v["amount"], v["comparative"]))]
+                table = self.ppe_schedule_note() or self.ppe_note(v) or [self.note_table(acc(v["lines"], 1), (v["amount"], v["comparative"]))]
+                from reportlab.platypus import KeepTogether
+
+                block = [KeepTogether([self.note_head(no, labels[h]), table[0]])] + table[1:]  # the title stays with the first table
             elif h in labels:
                 bs = fin["bs"]
                 v = bs[h]
@@ -1073,29 +1075,33 @@ class _Report:
         net book value, additions, disposals when there were any, depreciation charge, closing net book amount) and at this
         year's end. classes: (label, {open_cost, open_acc, add, disp_cost, disp_acc, charge, close_cost, close_acc}) with
         the accumulated depreciation as positive amounts. Every row is shown, Nil or not; the net book amounts shaded."""
+        from reportlab.platypus import Spacer
+
+        # Every category the PPE section shows (AFIT, 9 Dec 2026), the total after them; more than seven columns are set
+        # out in several tables of up to six categories, the total in the last.
+        totals = ("Total", {k: sum((_d(x[1].get(k)) for x in classes), ZERO) for k in ("open_cost", "open_acc", "add", "disp_cost", "disp_acc",
+                                                                                      "charge", "close_cost", "close_acc")})
+        cols = classes + ([totals] if len(classes) > 1 else [])
+        chunks = [cols] if len(cols) <= 7 else [cols[i:i + 6] for i in range(0, len(cols), 6)]
+        with_disposals = any(_d(x["disp_cost"]) - _d(x["disp_acc"]) for _, x in classes)
+        out = []
+        for chunk in chunks:
+            out += ([Spacer(1, 10)] if out else []) + [self._ppe_table(chunk, opening_at, with_disposals)]
+        return out  # flowables: the tables
+
+    def _ppe_table(self, cols: list[tuple[str, dict]], opening_at: str, with_disposals: bool):
         from reportlab.platypus import Table, TableStyle
 
         c, mm = self.colors, self.mm
-        if len(classes) > 5:  # at most five classes: the smaller ones beyond the first four as "Other assets"
-            keep, rest = classes[:4], classes[4:]
-            other = {k: sum((_d(x[1].get(k)) for x in rest), ZERO) for k in ("open_cost", "open_acc", "add", "disp_cost", "disp_acc", "charge",
-                                                                              "close_cost", "close_acc")}
-            classes = keep + [("Other assets", other)]
-        names = [n for n, _ in classes]
-        cols = names + (["Total"] if len(names) > 1 else [])
 
         def vals(fn):
-            xs = [_d(fn({k: _d(v) for k, v in x.items()})) for _, x in classes]
-            return [r(v) for v in xs] + ([r(sum(xs, ZERO))] if len(names) > 1 else [])
+            return [r(_d(fn({k: _d(v) for k, v in x.items()}))) for _, x in cols]
 
         rows, kinds = [], {}
 
         def add(label, values=None, kind="line"):
             kinds[len(rows)] = kind
             rows.append(["", self.P(f"<b>{escape(label)}</b>" if kind in ("head", "net") else escape(label), "cell")] + (values or [""] * len(cols)))
-
-        def nbv_disposed(x):
-            return x["disp_cost"] - x["disp_acc"]
 
         add(f"At {opening_at}", kind="head")
         add("Cost", vals(lambda x: x["open_cost"]))
@@ -1104,8 +1110,8 @@ class _Report:
         add(f"Year ended {self.ye_text}", kind="head")
         add("Opening net book value", vals(lambda x: x["open_cost"] - x["open_acc"]))
         add("Additions", vals(lambda x: x["add"]))
-        if any(nbv_disposed({k: _d(v) for k, v in x.items()}) for _, x in classes):
-            add("Disposals", vals(lambda x: -nbv_disposed(x)))
+        if with_disposals:
+            add("Disposals", vals(lambda x: -(x["disp_cost"] - x["disp_acc"])))
         add("Depreciation charge", vals(lambda x: -x["charge"]))
         add("Closing net book amount", vals(lambda x: x["close_cost"] - x["close_acc"]), "net")
         add(f"At {self.ye_text}", kind="head")
@@ -1114,38 +1120,41 @@ class _Report:
         add("Net book amount", vals(lambda x: x["close_cost"] - x["close_acc"]), "net")
         # two-line class headings, broken before the last word: "Land &" over "buildings" (as the format has them)
         two = lambda s: "<br/>".join(escape(x) for x in s.rsplit(" ", 1)) if len(s) > 9 and " " in s else escape(s)  # noqa: E731
-        header = ["", ""] + [self.P(two(x), "cellhc") for x in cols]
-        style = [("FONTSIZE", (0, 0), (-1, -1), 8.5), ("ALIGN", (2, 0), (-1, -1), "RIGHT"), ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+        header = ["", ""] + [self.P(two(n), "cellhc") for n, _ in cols]
+        size = 8.5 if len(cols) <= 6 else 7.5
+        # the net book amounts shaded grey, as every other highlight in the financial statements (AFIT, 9 Dec 2026)
+        style = [("FONTSIZE", (0, 0), (-1, -1), size), ("ALIGN", (2, 0), (-1, -1), "RIGHT"), ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
                  ("TOPPADDING", (0, 0), (-1, -1), 1.6), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.6), ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
                  ("LINEBELOW", (2, 0), (-1, 0), 0.7, c.black)]
         for i, kind in kinds.items():
             if kind == "head":
                 style += [("TOPPADDING", (0, i + 1), (-1, i + 1), 10), ("BOTTOMPADDING", (0, i + 1), (-1, i + 1), 5)]
             if kind == "net":
-                style += [("FONTNAME", (2, i + 1), (-1, i + 1), "Helvetica-Bold"), ("BACKGROUND", (1, i + 1), (-1, i + 1), c.HexColor(TOTAL_BG)),
+                style += [("FONTNAME", (2, i + 1), (-1, i + 1), "Helvetica-Bold"), ("BACKGROUND", (1, i + 1), (-1, i + 1), c.HexColor(GREY)),
                           ("TOPPADDING", (0, i + 1), (-1, i + 1), 3), ("BOTTOMPADDING", (0, i + 1), (-1, i + 1), 3)]
-        width = min(25.0, 110.0 / len(cols))
+        width = min(25.0, 118.0 / len(cols))
         t = Table([header] + rows, colWidths=[4 * mm, (166 - width * len(cols)) * mm] + [width * mm] * len(cols), hAlign="LEFT")
         t.setStyle(TableStyle(style))
         return t
 
     def ppe_schedule_note(self):
         """The PPE note from the depreciation schedule (AFIT, 24 Nov 2026), by category, in the fixed format (9 Dec 2026).
-        Used once the schedule is approved; its closing balances are checked against the trial balance."""
+        The categories and figures are the PPE section's, as the screen shows them (AFIT, 9 Dec 2026), approved or not;
+        once approved, its closing balances are checked against the trial balance."""
         from reportlab.platypus import KeepTogether
 
         sched = self.ppe.get("schedule") or {}
         cats = sched.get("categories") or []
-        if not cats or self.ppe.get("status") == "not_approved":
+        if not sched.get("available") or not cats:
             return None
         start = date.fromisoformat(sched["start"]) - timedelta(days=1)
         classes = [(x["label"], {"open_cost": x["cost"]["opening"], "open_acc": x["accumulated"]["opening"], "add": x["cost"]["additions"],
                                  "disp_cost": x["cost"]["disposals"], "disp_acc": x["accumulated"]["disposals"], "charge": x["accumulated"]["charge"],
                                  "close_cost": x["cost"]["closing"], "close_acc": x["accumulated"]["closing"]}) for x in cats]
-        t = self.ppe_fixed(classes, _long(start))
+        tables = self.ppe_fixed(classes, _long(start))
         rates = "; ".join(f"{x['label']} {_d(x['rate']) * 100:g}% {'reducing balance' if x['method'] == 'reducing_balance' else 'straight-line'}"
                           for x in cats if _d(x["rate"]))
-        return KeepTogether([t, self.P(escape(f"Depreciation is charged monthly at: {rates}. " + (sched.get("convention") or "")), "nt")])
+        return tables[:-1] + [KeepTogether([tables[-1], self.P(escape(f"Depreciation is charged monthly at: {rates}. " + (sched.get("convention") or "")), "nt")])]
 
     def ppe_note(self, v):
         """The PPE note from the PPE accounts (cost accounts and their accumulated depreciation accounts), by class, in the
