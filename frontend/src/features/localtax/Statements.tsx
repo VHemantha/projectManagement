@@ -54,19 +54,20 @@ export function CashFlowStatement({ st, ye }: { st: Statements; ye: string }) {
   if (!cf) return <p className={styles.muted}>Income statement only: no statement of cash flows.</p>
   if (!cf.available) return <><h3 className={styles.cardTitle}>Statement of Cash Flows</h3><p className={styles.muted}>{cf.reason}</p></>
   // Last year's column (28 Nov 2026): from last year's statement of cash flows, read with last year's statements.
+  // Always shown (9 Dec 2026): blank where last year's figure isn't found.
   const comp = !!cf.has_comparative
   const year = /\d{4}$/.exec(ye)?.[0]
-  const cols = comp ? 3 : 2
-  const py = (v?: Money) => (comp ? <td className={styles.num}>{money(v ?? '0')}</td> : null)
+  const cols = 3
+  const py = (v?: Money | null) => <td className={styles.num}>{comp && v != null ? money(v) : ''}</td>
   return (
     <>
       <h3 className={styles.cardTitle}>Statement of Cash Flows</h3>
       <p className={styles.muted}>For the year ended {ye} (indirect method)</p>
       <div className={styles.tableWrap}>
         <table className={styles.table} aria-label="Statement of cash flows">
-          <thead><tr><th />{comp ? (
-            <><th className={styles.num}>{year ?? 'This year'} LKR</th><th className={styles.num}>{year ? Number(year) - 1 : 'Last year'} LKR</th></>
-          ) : <th className={styles.num}>LKR</th>}</tr></thead>
+          <thead><tr><th />
+            <th className={styles.num}>{year ?? 'This year'} LKR</th><th className={styles.num}>{year ? Number(year) - 1 : 'Last year'} LKR</th>
+          </tr></thead>
           <tbody>
             {cf.sections.map((s) => [
               <tr key={s.key} data-kind="head"><th colSpan={cols}>{s.title}</th></tr>,

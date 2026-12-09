@@ -46,10 +46,14 @@ def test_the_statement_of_changes_in_equity_and_the_cash_flows_reconcile():
     totals = {s["key"]: s["total"]["amount"] for s in cf["sections"]}
     assert totals == {"operating": D("15500.00"), "investing": D("-5000.00"), "financing": D("4000.00")}
     assert cf["net_change"] == D("14500.00") and cf["opening_cash"] == D("6000.00")
-    # Without comparatives the cash flow says what it needs instead of guessing.
+    # Without comparatives the cash flow is still shown (AFIT, 9 Dec 2026): from nil opening balances, flagged.
     no_comp = FS.statements([{**ln, "comparative": None} for ln in [{"code": c, "name": n, "amount": D(a), "heading": FS.suggest_heading(n)}
                                                                       for c, n, a, _ in TB2]])
-    assert DP.cash_flows(no_comp)["available"] is False
+    cf0 = DP.cash_flows(no_comp)
+    assert cf0["available"] and cf0["opening_assumed"] and cf0["opening_cash"] == 0 and cf0["sections"]
+    assert cf0["notes"][0] == DP.NO_PRIOR_NOTE and not cf["opening_assumed"]
+    # the balances brought forward are no cash movement: the check says so rather than guessing
+    assert not cf0["check"]["passed"] and "brought forward" in cf0["notes"][-1]
 
 
 def test_the_notes_carry_the_accounts_the_policies_and_what_only_the_accountant_can_write():

@@ -304,6 +304,8 @@ def state(eng: TaxEngagement, user=None) -> dict:
         chk = ((statements or {}).get(key) or {}).get("check")
         if chk and not chk["passed"]:
             alerts.append({"stage": "fs", "severity": "review", "text": f"{chk['label']}: difference {chk['difference']:,.2f}."})
+    if ((statements or {}).get("cash_flows") or {}).get("opening_assumed"):
+        alerts.append({"stage": "fs", "severity": "review", "text": "Statement of cash flows: " + DP.NO_PRIOR_NOTE})
     out = {"engagement": engagement_dict(eng, user), "financials": _clean(fs_result), "computation": comp, "reverse": rev, "return": ret,
             "statements": statements, "alerts": alerts, "years": years(), "rules_status": rules.data.get("status", ""), "documents": docs,
             "ppe": _jsonable(ppe_state), "journals": journal_register(eng), "fs_edits": _jsonable(edits), "report": _report(eng, fs_result),

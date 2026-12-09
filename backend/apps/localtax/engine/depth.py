@@ -77,9 +77,10 @@ def overdraft(fin: dict, which: str = "amount") -> Decimal:
 
 
 def cash_flows(fin: dict) -> dict:
-    """The statement of cash flows, indirect method, from the movement between the comparative and current balances."""
-    if not fin.get("has_comparative"):
-        return {"available": False, "reason": "The statement of cash flows needs the comparative (prior year) balances: add them to the trial balance."}
+    """The statement of cash flows, indirect method, from the movement between the comparative and current balances.
+    Without the comparative balances it is still shown (AFIT, 9 Dec 2026), from nil opening balances - right for a
+    company in its first year - and flagged for review."""
+    no_prior = not fin.get("has_comparative")
     cur = fin["pl"]["current"]
 
     def mv(h):  # increase in the balance shown
@@ -131,8 +132,16 @@ def cash_flows(fin: dict) -> dict:
             "cash_components": {"cash": _bs(fin, "cash"), "overdraft": od, "cash_comparative": _bs(fin, "cash", "comparative"),
                                 "overdraft_comparative": od_prior},
             "check": {"label": "Opening cash + net change = closing cash", "passed": diff == ZERO, "difference": diff},
-            "notes": ["Derived from the balance movements (indirect method): check the derived lines against the ledgers."] +
-                     ([f"A difference of {diff:,.2f}: a non-cash movement (e.g. a revaluation or a reserve transfer) to reflect."] if diff else [])}
+            "opening_assumed": no_prior,
+            "notes": ([NO_PRIOR_NOTE] if no_prior else []) +
+                     ["Derived from the balance movements (indirect method): check the derived lines against the ledgers."] +
+                     ([f"A difference of {diff:,.2f}: the balances brought forward from last year (e.g. retained earnings): add last "
+                       "year's balances to the trial balance."] if diff and no_prior else
+                      [f"A difference of {diff:,.2f}: a non-cash movement (e.g. a revaluation or a reserve transfer) to reflect."] if diff else [])}
+
+
+NO_PRIOR_NOTE = ("No prior-year balances in the trial balance: the movements are worked out from nil opening balances, which is right "
+                 "only for a company in its first year. For an established company, add last year's balances to the trial balance.")
 
 
 # The accounting policies, as AFIT's house format sets them out: (key, title, standard reference under full SLFRS/LKAS,

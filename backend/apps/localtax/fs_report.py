@@ -462,18 +462,21 @@ class _Report:
     def years(self, cols=2):
         return [self.cy, self.py][:cols] if self.has_comp else [self.cy]
 
-    def statement_table(self, rows: list[dict], period: str, cols: int = 2, pad: float = 4.2):
+    def statement_table(self, rows: list[dict], period: str, cols: int = 2, pad: float = 4.2, blank_py: bool = False):
         """A primary statement: rows {"label", "note", "cy", "py", "kind": caps|head|line|sub|grand|blank, "indent"},
         the period over the year columns, the current year shaded. A row Nil in every column is left out (AFIT, 29 Nov
-        2026) - but for Other comprehensive income - and so is a heading left with nothing under it."""
+        2026) - but for Other comprehensive income - and so is a heading left with nothing under it. `blank_py`: last
+        year's column is shown but left blank, its figures not found (the statement of cash flows, 9 Dec 2026)."""
         from reportlab.platypus import Table, TableStyle
 
         c, mm = self.colors, self.mm
-        years = self.years(cols)
-        rows = _without_nil(rows, len(years))
+        years = [self.cy, self.py] if blank_py else self.years(cols)
+        rows = _without_nil(rows, 1 if blank_py else len(years))
         data = [["", "", period] + [""] * (len(years) - 1), ["", "Notes"] + years]
         last = 1 + len(years)
+        # The year labels centred over their columns (AFIT, 9 Dec 2026).
         style = [("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8.5), ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+                 ("ALIGN", (2, 1), (last, 1), "CENTER"),
                  ("ALIGN", (1, 0), (1, -1), "CENTER"), ("SPAN", (2, 0), (last, 0)), ("ALIGN", (2, 0), (last, 0), "CENTER"),
                  ("LINEBELOW", (2, 0), (last, 0), 0.7, c.black), ("BACKGROUND", (2, 1), (2, -1), c.HexColor(GREY)),
                  ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), pad), ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
@@ -484,7 +487,8 @@ class _Report:
             vals = [row.get("cy"), row.get("py")][: len(years)]
             bold = kind in ("head", "sub", "grand")
             data.append([self.P(label, "cellb" if bold else "cell"), str(row.get("note") or "")] +
-                        (["" for _ in vals] if kind in ("head", "caps", "blank") else [r(v) for v in vals]))
+                        (["" for _ in vals] if kind in ("head", "caps", "blank") else
+                         [r(vals[0]), ""] if blank_py else [r(v) for v in vals]))
             if kind in ("sub", "grand"):
                 style += [("FONTNAME", (2, i), (-1, i), "Helvetica-Bold"), ("LINEABOVE", (2, i), (-1, i), 0.7, c.black)]
             if kind == "grand":
@@ -525,8 +529,9 @@ class _Report:
         off = len(data)
         style = [("FONTSIZE", (0, 0), (-1, -1), 8.5), ("ALIGN", (2, 0), (-1, -1), "RIGHT"), ("BACKGROUND", (2, 0), (2, -1), c.HexColor(GREY)),
                  ("TOPPADDING", (0, 0), (-1, -1), 1.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.2), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
-        if header:
-            style += [("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("TOPPADDING", (0, 0), (-1, 0), 5), ("BOTTOMPADDING", (0, 0), (-1, 0), 7)]
+        if header:  # the year labels centred over their columns (AFIT, 9 Dec 2026)
+            style += [("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("TOPPADDING", (0, 0), (-1, 0), 5), ("BOTTOMPADDING", (0, 0), (-1, 0), 7),
+                      ("ALIGN", (2, 0), (-1, 0), "CENTER")]
         for i, (label, a, b) in enumerate(lines):
             kind = (kinds or {}).get(i)
             data.append(["", self.P(escape(label), "cellb" if kind else "cell")] + ([r(a)] + ([r(b)] if len(years) > 1 else []) if kind != "head" else [""] * len(years)))
@@ -793,19 +798,13 @@ class _Report:
         # The comparatives (27 Nov 2026): last year's cash flow statement as printed (read with last year's financial
         # statements), each figure on the line it matches. Working them out again would need the balances at the start
         # of the prior year, which the trial balance doesn't hold.
+        # Without them last year's column is still shown, blank (AFIT, 9 Dec 2026).
         prior = [x for x in ((self.data.get("prior_cash_flow") or {}).get("lines") or []) if x.get("amount") not in (None, "")]
-        has = self.has_comp
         out = [_flowable_mark(_toc="cf", _sec="cf")]
-        if has and prior:
-            rows = cash_flow_comparatives(rows, prior, self.fin)
+        if self.has_comp and prior:
+            out.append(self.statement_table(cash_flow_comparatives(rows, prior, self.fin), self._period(), pad=3.4))
         else:
-            self.has_comp = False
-        t = self.statement_table(rows, self._period(), pad=3.4)
-        self.has_comp = has
-        out.append(t)
-        if has and not prior:
-            out.append(self.P("Comparatives are shown once last year's financial statements, with their statement of cash flows, are read "
-                              "(Trial balance › Comparatives from last year).", "body"))
+            out.append(self.statement_table(rows, self._period(), pad=3.4, blank_py=True))
         return out + [PageBreak()]
 
     def policies(self):
