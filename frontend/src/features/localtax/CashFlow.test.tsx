@@ -16,13 +16,13 @@ const cf = (extra: object = {}) => ({
 }) as unknown as Statements
 
 describe('Local clients: the statement of cash flows (AFIT, 9 Dec 2026)', () => {
-  it('always shows last year\'s column, blank when last year\'s figures are not found', () => {
+  it('shows this year only when there are no comparatives', () => {
     render(<CashFlowStatement st={cf()} ye="31 March 2026" />)
     const table = screen.getByRole('table', { name: 'Statement of cash flows' })
-    expect(within(table).getByRole('columnheader', { name: '2025 LKR' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '2026 LKR' })).toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: '2025 LKR' })).not.toBeInTheDocument()
     const row = within(table).getByRole('row', { name: /Profit before tax/ })
-    const cells = within(row).getAllByRole('cell')
-    expect(cells.map((c) => c.textContent)).toEqual(['12,000', ''])
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['12,000'])
     expect(screen.getByText('No prior-year balances in the trial balance.')).toBeInTheDocument()
   })
 

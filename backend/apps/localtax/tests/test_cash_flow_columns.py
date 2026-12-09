@@ -41,10 +41,25 @@ def test_the_cash_flow_statement_with_last_years_column_blank_when_not_found(wor
     if not comparatives:
         assert any("Statement of cash flows" in a["text"] for a in st["alerts"])
     t, rows = cash_flow_table(c, world.url)
-    assert rows[1][2:] == ["2026", "2025"], rows[1]  # both years, even with nothing for last year
-    figures = [r for r in rows[2:] if r[2]]
-    assert figures and all(r[3] == "" for r in figures), figures  # last year's column blank, not "Nil"
-    # the year labels centred over their columns
+    # no statement of cash flows from last year: this year's column only, never an empty last-year column
+    assert rows[1][2:] == ["2026"], rows[1]
+    assert [r for r in rows[2:] if r[2]]
+    assert t.rows[1].cells[2].paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.CENTER  # the year label centred
+
+
+def test_last_years_column_once_last_years_cash_flow_is_read(world):  # noqa: F811
+    from apps.localtax.models import TaxEngagement
+
+    from .test_cash_flow_comparatives import PRIOR
+
+    c = api(world.pat)
+    load(c, world.url)
+    eng = TaxEngagement.objects.get(issue=world.issue)  # as confirming last year's statements stores it
+    eng.data = {**(eng.data or {}), "prior_cash_flow": {"document": "FS 2025.pdf", "lines": PRIOR}}
+    eng.save()
+    assert c.get(world.url).data["statements"]["cash_flows"]["has_comparative"]
+    t, rows = cash_flow_table(c, world.url)
+    assert rows[1][2:] == ["2026", "2025"], rows[1]
     assert all(t.rows[1].cells[i].paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.CENTER for i in (2, 3))
 
 
