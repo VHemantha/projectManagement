@@ -58,6 +58,7 @@ export interface EngagementData {
   field_sources?: Record<string, string>
   bank_balances?: { id?: string; bank: string; account: string; date: string; balance: string; source?: string }[]
   directors?: string
+  director_count?: number | null
   company_secretary?: string
   shares_issued?: string
   /** The questionnaire's answers the notes are written from (28 Nov 2026): commitments, contingencies, events after

@@ -34,8 +34,8 @@ def test_nil_rows_go_blank_figures_say_nil_and_the_stated_capital_leaves_the_rel
     assert not any(r[0] == "Income tax expense" for r in rows)
     # ... and the investing activities (Nil) with their heading leave the cash flow statement
     assert not any(r[0] == "Investing activities" for r in rows)
-    # ... and the PPE note's Nil movements (no additions, no disposals)
-    assert not any("Additions" in r for r in rows) and not any(any("Disposals" in x for x in r) for r in rows)
+    # ... but the PPE note keeps its fixed rows, Nil or not (AFIT, 9 Dec 2026): Additions stays, Disposals only when there are some
+    assert any("Additions" in r for r in rows) and not any(any("Disposals" in x for x in r) for r in rows)
     # but Other comprehensive income stays, and so does the statement of changes in equity's Nil row
     assert any(r[0] == "Other comprehensive income" for r in rows)
     assert sum(1 for r in rows if r[0] == "Profit for the year" and "Nil" in r) >= 1  # the SOCE's stated capital column

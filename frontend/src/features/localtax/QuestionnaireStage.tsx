@@ -125,7 +125,7 @@ export function QuestionnaireStage({ taskKey, state, onNext, section: initial = 
 
   const payload = () => ({ ...basics, data: { income: data.income ?? [], assets: data.assets ?? [], liabilities: data.liabilities ?? [],
     payments: data.payments ?? [], qualifying_payments: data.qualifying_payments ?? '', losses_bf: data.losses_bf ?? '',
-    expected_skipped: !!data.expected_skipped, fs_scope: data.fs_scope ?? 'full', directors: data.directors ?? '',
+    expected_skipped: !!data.expected_skipped, fs_scope: data.fs_scope ?? 'full', directors: data.directors ?? '', director_count: data.director_count ?? null,
     company_secretary: data.company_secretary ?? '', shares_issued: data.shares_issued ?? '', disclosures: data.disclosures ?? {}, related_party: data.related_party ?? {} }, stage: 'questionnaire' as const })
   const flush = (then?: () => void) => {
     if (timer.current) window.clearTimeout(timer.current)
@@ -299,6 +299,16 @@ export function QuestionnaireStage({ taskKey, state, onNext, section: initial = 
                     <span>{{ company: 'Directors', partnership: 'Partners', individual: 'Proprietor' }[basics.entity_type]} (for the financial statements)</span>
                     <input value={data.directors ?? ''} placeholder={basics.entity_type === 'individual' ? 'e.g. Mr. A. Perera' : 'e.g. Mr. A. Perera, Ms. B. Silva'} onChange={(ev) => setD({ directors: ev.target.value })} maxLength={500} />
                   </label>
+                  {basics.entity_type !== 'individual' && (
+                    // How many sign the financial statements: a place for each (AFIT, 9 Dec 2026)
+                    <label className={styles.field}>
+                      <span>Number of {basics.entity_type === 'partnership' ? 'partners' : 'directors'} signing</span>
+                      <select value={data.director_count ?? ''} onChange={(ev) => setD({ director_count: ev.target.value ? Number(ev.target.value) : null })}>
+                        <option value="">As named (or 2)</option>
+                        {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </label>
+                  )}
                   {basics.entity_type === 'company' && (data.fs_scope ?? 'full') === 'full' && (
                     <>
                       <label className={styles.field}>

@@ -198,6 +198,16 @@ def update(payload: dict) -> tuple[dict, dict]:
         data["ppe"] = out
     if "directors" in raw:
         data["directors"] = _text(raw["directors"], 500)
+    if "director_count" in raw:  # the number of directors (or partners) who sign the financial statements (9 Dec 2026)
+        v = raw["director_count"]
+        try:
+            n = None if v in (None, "") else int(v)
+        except (TypeError, ValueError):
+            n = 0
+        if n is not None and not 1 <= n <= 20:
+            errors["director_count"] = "Number of directors: give a whole number from 1 to 20."
+        else:
+            data["director_count"] = n
     if "company_secretary" in raw:
         data["company_secretary"] = _text(raw["company_secretary"], 300)
     if "shares_issued" in raw:

@@ -206,3 +206,26 @@ that size and direction (e.g. an increase in administrative expenses after an au
 not to salaries). "picks": one per edited heading with "heading", "code" (only a code listed under that heading) and "reason"
 (one short phrase). Never change the amounts: code posts each heading's whole change to the account you choose. "notes": anything
 the accountant should check (a change that looks like it belongs under another heading)."""
+
+
+# --- skills (AFIT, 9 Dec 2026): fixed formats the agents follow, kept as skills/<name>/SKILL.md -----------------------
+def _skill(name: str) -> str:
+    """A skill's instructions, without its front matter; "" when the file is missing (an older release)."""
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "skills" / name / "SKILL.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    if text.startswith("---"):
+        text = text.split("---", 2)[2]
+    return text.strip()
+
+
+PPE_NOTE_SKILL = _skill("ppe-note")
+if PPE_NOTE_SKILL:
+    _ppe = "\n\nSKILL ppe-note (the property, plant and equipment note's fixed format):\n" + PPE_NOTE_SKILL
+    PPE_CLASSIFY += _ppe
+    EXTRACT += _ppe
+    CHAT += _ppe
