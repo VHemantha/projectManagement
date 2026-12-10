@@ -47,6 +47,7 @@ FIRM = {
 TITLES = {"is": "Comprehensive income statement", "sofp": "Statement of financial position", "soce": "Statement of changes in equity",
           "cf": "Cash flow statement", "policies": "Accounting policies", "notes": "Notes to the financial statements"}
 STATEMENTS = ("is", "sofp", "soce", "cf")
+SIGN_ROOM = 36  # points of space above a signature line
 DIRECTOR = re.compile(r"director", re.I)
 # What each entity calls its owners' funds and the people who sign.
 ENTITY = {
@@ -689,11 +690,11 @@ class _Report:
         certificate = ("I certify that these financial statements are in compliance with the requirements of the Companies Act No. 7 of 2007."
                        if self.entity == "company" else "I certify that these financial statements have been prepared from the books and records of the "
                                                         f"{self.L['noun'].lower()}.")
-        sign = [Spacer(1, 12), self.P(certificate),
-                Spacer(1, 16), self.P(f"{dots}<br/>Accountant"), Spacer(1, 7), self.P(self.approved_on or "Date: " + "…" * 18), Spacer(1, 7),
-                # the directors' declaration and their signatures stay on one page: if the signatures would fall on the
-                # next page, the whole declaration goes with them (AFIT, 9 Dec 2026)
-                KeepTogether([self.P(responsible[0]), Spacer(1, 5), self.P(responsible[1]), Spacer(1, 16), directors])]
+        # room to sign above each line (AFIT, 9 Dec 2026: 36pt, about 13 mm); the certificate and the directors' declaration
+        # each stay on one page with their signatures - if the signatures would fall on the next page, the wording goes too
+        sign = [Spacer(1, 12), KeepTogether([self.P(certificate), Spacer(1, SIGN_ROOM), self.P(f"{dots}<br/>Accountant"), Spacer(1, 7),
+                                             self.P(self.approved_on or "Date: " + "…" * 18)]), Spacer(1, 10),
+                KeepTogether([self.P(responsible[0]), Spacer(1, 5), self.P(responsible[1]), Spacer(1, SIGN_ROOM), directors])]
         return [_flowable_mark(_toc="sofp", _sec="sofp"), self.statement_table(rows, self._period("As at"), pad=2.9)] + sign + [PageBreak()]
 
     def signature_block(self, dots: str):
@@ -1293,7 +1294,8 @@ class _Report:
             canvas.setFont("Helvetica-Bold", 10.5)
             canvas.drawString(20 * mm, 271 * mm, self.name)
             canvas.setFont("Helvetica-Bold", 11)
-            canvas.drawString(20 * mm, 263 * mm, TITLES[sec] + (" (contd)" if sec == "policies" and p > start else ""))
+            # "(contd)" on every page after a statement's or section's first, as the auditor's report does (AFIT, 9 Dec 2026)
+            canvas.drawString(20 * mm, 263 * mm, TITLES[sec] + (" (contd)" if p > start else ""))
             if sec != "policies":
                 canvas.setFont("Helvetica-Bold", 7.5)
                 canvas.drawString(20 * mm, 256 * mm, "(all amounts in Sri Lanka Rupees)")
