@@ -98,18 +98,31 @@ def test_every_category_the_ppe_section_shows_is_in_the_note(world):  # noqa: F8
 
 
 @pytest.mark.parametrize("count, names, expected", [
-    (None, "", 2),  # as before: two
-    (None, "Mr. A. Perera, Ms. B. Silva and Mr. C. Fernando", 3),  # the names given
-    (4, "Mr. A. Perera, Ms. B. Silva", 4),  # the number chosen, names under the first two
+    (None, "", 2),  # not given: two
+    (None, "Mr. A. Perera, Ms. B. Silva and Mr. C. Fernando", 2),  # three directors still sign as two (AFIT, 9 Dec 2026)
+    (4, "Mr. A. Perera, Ms. B. Silva", 2),
+    (1, "Mr. A. Perera", 1),  # one director: one signature
+    (None, "Mr. A. Perera", 1),
 ])
-def test_a_place_for_every_director_to_sign(world, count, names, expected):  # noqa: F811
+def test_two_directors_sign_at_most(world, count, names, expected):  # noqa: F811
     c = api(world.pat)
     load(c, world.url, director_count=count, directors=names)
     d = document(c, world.url)
     cells = [cell.text for t in d.tables for row in t.rows for cell in row.cells if cell.text.startswith("…") and "Director" in cell.text]
     assert len(cells) == expected, cells
-    if names:
-        assert "Ms. B. Silva" in cells[1]
+    assert not any("Perera" in x or "Silva" in x for x in cells)  # no names under the signature lines
+
+
+def test_the_declaration_stays_with_the_signatures():
+    """If the signatures would fall on the next page, the declaration from "The Board of Directors is responsible ..."
+    goes to the next page with them."""
+    import inspect
+
+    from reportlab.platypus import KeepTogether
+
+    from apps.localtax import fs_report
+    src = inspect.getsource(fs_report)
+    assert "KeepTogether([self.P(responsible[0])" in src and KeepTogether
 
 
 def test_the_number_of_directors_is_checked(world):  # noqa: F811

@@ -634,7 +634,7 @@ class _Report:
         return [_flowable_mark(_toc="is", _sec="is"), self.statement_table(rows, self._period(), pad=5.5), PageBreak()]
 
     def financial_position(self):
-        from reportlab.platypus import PageBreak, Spacer, Table, TableStyle
+        from reportlab.platypus import KeepTogether, PageBreak, Spacer, Table, TableStyle
 
         pl = self.fin.get("pl") or {}
         cur_tci = _d((pl.get("current") or {}).get("total_comprehensive_income"))
@@ -691,21 +691,23 @@ class _Report:
                                                         f"{self.L['noun'].lower()}.")
         sign = [Spacer(1, 12), self.P(certificate),
                 Spacer(1, 16), self.P(f"{dots}<br/>Accountant"), Spacer(1, 7), self.P(self.approved_on or "Date: " + "…" * 18), Spacer(1, 7),
-                self.P(responsible[0]), Spacer(1, 5), self.P(responsible[1]), Spacer(1, 16), directors]
+                # the directors' declaration and their signatures stay on one page: if the signatures would fall on the
+                # next page, the whole declaration goes with them (AFIT, 9 Dec 2026)
+                KeepTogether([self.P(responsible[0]), Spacer(1, 5), self.P(responsible[1]), Spacer(1, 16), directors])]
         return [_flowable_mark(_toc="sofp", _sec="sofp"), self.statement_table(rows, self._period("As at"), pad=2.9)] + sign + [PageBreak()]
 
     def signature_block(self, dots: str):
-        """A place for every director (or partner) to sign (AFIT, 9 Dec 2026): as many as Client Info's number of
-        directors - or the names given, or two - two to a row, each with the name under the line when it is known."""
+        """Where the directors (or partners) sign (AFIT, 9 Dec 2026): two signatures at most - more directors still
+        sign as two - and one when there is only one director (or a proprietor). Only the role under each line, no names."""
         from reportlab.platypus import Table, TableStyle
 
         role = self.L["signers"][0]
-        names = signer_names(self.data.get("directors") or "")
         if self.entity == "individual":
             count = 1
         else:
-            count = _int(self.data.get("director_count")) or len(names) or len(self.L["signers"])
-        cells = [self.P(f"{dots}<br/>{escape(role)}" + (f"<br/>{escape(names[i])}" if i < len(names) else ""), "cell") for i in range(count)]
+            count = _int(self.data.get("director_count")) or len(signer_names(self.data.get("directors") or "")) or 2
+        count = max(1, min(count, 2))
+        cells = [self.P(f"{dots}<br/>{escape(role)}", "cell") for _ in range(count)]
         grid = [cells[i:i + 2] + [""] * (2 - len(cells[i:i + 2])) for i in range(0, len(cells), 2)]
         t = Table(grid, colWidths=[88 * self.mm, 88 * self.mm], hAlign="LEFT")
         t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("VALIGN", (0, 0), (-1, -1), "TOP"),
