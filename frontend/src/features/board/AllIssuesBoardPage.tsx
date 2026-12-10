@@ -51,6 +51,8 @@ export function AllIssuesBoardPage() {
   const clientId = searchParams.get('client') ?? ''
   const noTeam = searchParams.get('no_team') === 'true'
   const noClient = searchParams.get('no_client') === 'true'
+  // Archived tasks are hidden unless asked for (AFIT, 10 Dec 2026): on the task list only; the board and summary never show them.
+  const showArchived = searchParams.get('archived') === 'include'
   const openCreateIssue = useUiStore((s) => s.openCreateIssue)
   // The board's filters are what it knows about a new task: its workspace and sub-workspace.
   const filterDefaults = {
@@ -100,6 +102,7 @@ export function AllIssuesBoardPage() {
     no_parent: true,
     exclude_type: 'Epic',
     ordering: 'rank',
+    ...(showArchived && view === 'tasks' ? { include_archived: true } : {}),
   })
   const issues = useMemo(() => issuesPage?.results ?? [], [issuesPage])
   const total = issuesPage?.count ?? 0
@@ -185,6 +188,21 @@ export function AllIssuesBoardPage() {
             <button type="button" className={styles.clear} onClick={() => setSearchParams(view === 'kanban' ? {} : { view }, { replace: true })}>
               Clear filters
             </button>
+          )}
+          {view === 'tasks' && (
+            <label className={styles.archivedToggle}>
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => {
+                  const next = new URLSearchParams(searchParams)
+                  if (e.target.checked) next.set('archived', 'include')
+                  else next.delete('archived')
+                  setSearchParams(next, { replace: true })
+                }}
+              />
+              Show archived
+            </label>
           )}
           {!isLoading && (
             <span className={styles.count}>

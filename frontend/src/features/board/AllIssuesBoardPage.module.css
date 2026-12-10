@@ -83,3 +83,12 @@
   overflow: auto;
   padding: 0 var(--tf-space-4) var(--tf-space-4);
 }
+
+.archivedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--tf-text-secondary);
+  cursor: pointer;
+}

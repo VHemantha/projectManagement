@@ -140,6 +140,22 @@ describe('The tasks of a workspace / sub-workspace', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('?team=4')
     expect(screen.getByTestId('where')).not.toHaveTextContent('view')
   })
+
+  it('shows archived tasks on the task list when asked (AFIT, 10 Dec 2026)', async () => {
+    mocks.issues = [issue({})]
+    renderAt('/projects/all-issues?team=4')
+    expect(screen.queryByRole('checkbox', { name: 'Show archived' })).not.toBeInTheDocument() // not on the board
+    await userEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
+    expect(mocks.query.include_archived).toBeUndefined()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }))
+    expect(mocks.query).toMatchObject({ team: 4, include_archived: true })
+    expect(screen.getByTestId('where')).toHaveTextContent('archived=include')
+    await userEvent.click(screen.getByRole('tab', { name: 'Kanban' }))
+    expect(mocks.query.include_archived).toBeUndefined() // the board never shows them
+    await userEvent.click(screen.getByRole('tab', { name: 'Tasks' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }))
+    expect(mocks.query.include_archived).toBeUndefined()
+  })
 })
 
 describe('TasksSummary', () => {
