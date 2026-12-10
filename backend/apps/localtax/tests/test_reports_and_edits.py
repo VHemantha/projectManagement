@@ -75,15 +75,18 @@ def test_a_compilation_report_for_a_company_and_for_a_sole_proprietor(world):  #
     assert "the statement of income of ABC Trading (Pvt) Ltd for the year ended March 31, 2025" in rep["sections"][1]["text"]
 
 
-def test_the_statements_download_as_word_without_the_report_inside(world):  # noqa: F811
+def test_the_statements_download_as_word_with_the_report_first(world):  # noqa: F811
     c = api(world.pat)
     company(c, world.url)
-    c.patch(world.url, {"audited": True}, format="json")
+    c.patch(world.url, {"audited": True, "data": {"report_text": {"audit": {"scope_basis": "We obtained all the information we needed."}}}},
+            format="json")
     r = c.get(world.url + "export/fs.docx")
     assert r.status_code == 200
     text = words(r.content)
     assert "ABC TRADING (PVT) LTD" in text and "FINANCIAL STATEMENTS - 31 MARCH 2025" in text
-    assert "INDEPENDENT AUDITOR" not in text  # the report is its own document
+    # the auditor's report - as edited on the Report stage - comes first in the statements (AFIT, 10 Dec 2026)
+    assert "INDEPENDENT AUDITOR’S REPORT" in text and "We obtained all the information we needed." in text
+    assert text.index("INDEPENDENT AUDITOR’S REPORT") < text.index("Comprehensive income statement")
     d = docx.Document(io.BytesIO(r.content))
     cells = [cell.text for t in d.tables for row in t.rows for cell in row.cells]
     assert any("Revenue" in x for x in cells) and any("1,450,000" in x for x in cells)

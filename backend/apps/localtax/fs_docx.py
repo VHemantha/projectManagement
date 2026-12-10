@@ -151,6 +151,10 @@ def _walk(doc, flowables) -> None:
 
     for fl in flowables:
         sec = getattr(fl, "_sec", None)
+        if getattr(fl, "_title", ""):  # the auditor's report: its title is on the PDF's letterhead
+            r = doc.add_paragraph().add_run(fl._title)
+            r.bold, r.font.size = True, Pt(11)
+            continue
         if sec in TITLES:  # the PDF draws each part's title in its page header: here it heads the part
             p = doc.add_paragraph()
             r = p.add_run(TITLES[sec])

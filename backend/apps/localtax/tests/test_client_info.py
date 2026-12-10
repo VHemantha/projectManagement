@@ -2,9 +2,11 @@
 shared Google Drive folder) - each value with its source, used only once the accountant confirms it, with what is
 missing, unclear or inconsistent flagged; the income-statement-only option; and the financial statements in AFIT's
 house format, checked against Life Path Educations & Migrations' signed statements for the year to 31 March 2025."""
+import io
 import re
 from decimal import Decimal as D
 
+import docx
 import pytest
 from django.core.files.base import ContentFile
 
@@ -206,7 +208,12 @@ def test_the_house_format_has_the_policies_the_tax_note_and_the_company_details(
     assert report["kind"] == "audit" and st["statements"]["audit_report"] is None
     assert any(x["key"] == "legal" and "Companies Act No. 07 of 2007" in x["text"] for x in report["sections"])
     pdf = c.get(world.url + "export/fs.pdf").content
-    assert pdf[:4] == b"%PDF" and len(re.findall(rb"/Type /Page\b", pdf)) == 13  # cover, contents, 11 numbered pages (the 28 Nov notes; the report is its own document)
+    # cover, contents, the auditor's report as page 1 (AFIT, 10 Dec 2026: back in the statements), 11 pages of statements and notes
+    assert pdf[:4] == b"%PDF" and len(re.findall(rb"/Type /Page\b", pdf)) == 14
+    d = docx.Document(io.BytesIO(c.get(world.url + "export/fs.docx").content))
+    text = [p.text for p in d.paragraphs if p.text.strip()]
+    first = text.index("INDEPENDENT AUDITOR’S REPORT")
+    assert text[first + 1].startswith("To ") and first < text.index("Comprehensive income statement")
 
 
 def test_a_partnership_keeps_books_and_is_taxed_at_the_partnership_rate(world):  # noqa: F811

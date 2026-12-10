@@ -338,9 +338,10 @@ class _Report:
         self.dp = st.get("statements") or {}
         self.full = (self.dp.get("scope") or self.fin.get("scope") or "full") == "full"
         self.audited = bool(e.get("audited")) and self.full
-        # The auditor's / compilation report is issued as its own document (reports.py, AFIT 26 Nov 2026): the statements
-        # no longer carry it.
-        self.with_report = False
+        # The auditor's (or compilation) report - the firm's format as edited on the Report stage (reports.py) - is the first
+        # page of the financial statements again (AFIT, 10 Dec 2026), after the cover and the contents; still also its own document.
+        self.report = st.get("report") or {}
+        self.with_report = bool(self.report.get("sections")) and self.full
         self.legal = e.get("legal_name") or e.get("task") or ""
         self.name = self.legal.upper()
         self.entity = e.get("entity_type") if e.get("entity_type") in ENTITY else "company"
@@ -391,6 +392,11 @@ class _Report:
             "nh": S("nh", fontName="Helvetica-Bold", fontSize=9.5, leading=12),
             "tr": S("tr", fontName="Times-Roman", fontSize=8.5, leading=10.2, alignment=4, spaceAfter=7),
             "th": S("th", fontName="Times-Bold", fontSize=8.5, leading=11, spaceBefore=8, spaceAfter=5),
+            # the auditor's report in the statements, as the firm's report reads (AFIT, 10 Dec 2026)
+            "ra": S("ra", fontName="Times-Roman", fontSize=10.5, leading=13.5, spaceAfter=10),
+            "rh": S("rh", fontName="Times-Bold", fontSize=10.5, leading=13.5, spaceBefore=6, spaceAfter=4, keepWithNext=1),
+            "rp": S("rp", fontName="Times-Roman", fontSize=10, leading=13, alignment=4, spaceAfter=7),
+            "rs": S("rs", fontName="Times-Roman", fontSize=10, leading=13),
             "pname": S("pname", fontName="Helvetica-Bold", fontSize=16, leading=20, spaceAfter=14),
             "ptitle": S("ptitle", fontName="Helvetica-Bold", fontSize=11.5, leading=15, spaceAfter=14),
             "psmall": S("psmall", fontName="Helvetica", fontSize=7.5, leading=10),
@@ -573,7 +579,7 @@ class _Report:
         c, mm = self.colors, self.mm
         items = []
         if self.with_report:
-            items.append(("Independent auditor’s report", "auditor", "auditor_end"))
+            items.append(("Independent auditor’s report" if self.report.get("kind") == "audit" else "Compilation report", "auditor", "auditor_end"))
         items += [("Comprehensive income statement", "is", None), ("Statement of financial position", "sofp", None),
                   ("Statement of changes in equity", "soce", None), ("Cash flow statement", "cf", None),
                   ("Accounting policies", "policies", "policies_end"), ("Notes to the financial statements", "notes", "notes_end")]
@@ -590,19 +596,21 @@ class _Report:
                 self.P("", "body"), t, PageBreak()]
 
     def auditor(self):
-        from reportlab.platypus import CondPageBreak, PageBreak, Spacer
+        from reportlab.platypus import KeepTogether, PageBreak, Spacer
 
-        ar = self.dp.get("audit_report") or {}
-        out = [_flowable_mark(_toc="auditor", _sec="auditor"), self.P(escape(ar.get("addressee", "")), "tr")]
-        for sec in ar.get("sections") or []:
-            if sec.get("continued"):
-                out.append(CondPageBreak(95 * self.mm))  # the bullets start the second page, as in AFIT's report
-            out.append(self.P(escape(sec["title"]), "th"))
-            for para in (sec.get("text") or "").split("\n\n"):
+        rep = self.report
+        out = [_flowable_mark(_toc="auditor", _sec="auditor", _title="INDEPENDENT AUDITOR’S REPORT" if rep.get("kind") == "audit" else "")]
+        for sec in rep.get("sections") or []:
+            kind, text = sec.get("kind"), (sec.get("text") or "").strip()
+            if not text or (kind == "title" and rep.get("kind") == "audit"):  # the letterhead carries the auditor's report's title
+                continue
+            style = {"title": "rh", "heading": "rh", "addressee": "ra"}.get(kind, "rp")
+            for para in text.split("\n\n"):
                 if para.strip():
-                    out.append(self.P(escape(para.strip()), "tr"))
-        out.append(Spacer(1, 14 * self.mm))
-        out += [self.P(f"<b>{escape(line)}</b>", "tr") for line in (ar.get("signature") or "").split("\n")]
+                    out.append(self.P(escape(para.strip()).replace("\n", "<br/>"), style))
+        sign = [self.P(f"<b>{escape(line)}</b>", "rs") for line in rep.get("signature") or []]
+        out.append(KeepTogether([Spacer(1, 14 * self.mm)] + sign[:2] + [Spacer(1, 8)] + sign[2:] + [Spacer(1, 8),
+                                self.P(f"<b>{escape(rep.get('date_text') or '')}</b>", "rs")]))
         return out + [_flowable_mark(_toc="auditor_end"), PageBreak()]
 
     def _period(self, prefix="Year ended") -> str:
@@ -1305,13 +1313,12 @@ class _Report:
                 canvas.drawString(20 * mm, 24 * mm, f"The accounting policies and notes on pages {a} to {b} form an integral part of these financial statements.")
                 if self.with_report:
                     x, y = self.shown("auditor", ""), self.shown("auditor_end", "")
-                    canvas.drawString(20 * mm, 20.5 * mm, f"Report of the auditors on page {x}" if x == y else f"Report of the auditors on pages {x} and {y}")
+                    who = "Report of the auditors" if self.report.get("kind") == "audit" else "Compilation report"
+                    canvas.drawString(20 * mm, 20.5 * mm, f"{who} on page {x}" if x == y else f"{who} on pages {x} and {y}")
         canvas.restoreState()
 
     def letterhead(self, canvas, p, cont):
         mm = self.mm
-        canvas.setFont("Helvetica", 7.5)
-        canvas.drawRightString(192 * mm, 280 * mm, "DRAFT TEMPLATE - NOT AN AUDIT OPINION")
         if LOGO.exists():
             canvas.drawImage(str(LOGO), 20 * mm, 262 * mm, width=38 * mm, height=16 * mm, preserveAspectRatio=True, anchor="sw", mask="auto")
         else:  # the firm's wordmark
@@ -1320,7 +1327,10 @@ class _Report:
             canvas.setFont("Helvetica", 7.5)
             canvas.drawString(31 * mm, 264.5 * mm, "connects")
         canvas.setFont("Times-Bold", 9.5)
-        canvas.drawString(20 * mm, 255 * mm, "INDEPENDENT AUDITOR’S REPORT" + (" (CONTD)" if cont else ""))
+        if self.report.get("kind") == "audit":
+            canvas.drawString(20 * mm, 255 * mm, "INDEPENDENT AUDITOR’S REPORT" + (" (CONTD)" if cont else ""))
+        elif cont:
+            canvas.drawString(20 * mm, 255 * mm, "COMPILATION REPORT (CONTD)")
         canvas.setLineWidth(0.7)
         canvas.line(20 * mm, 31 * mm, 192 * mm, 31 * mm)
         canvas.setFont("Times-Bold", 7)
