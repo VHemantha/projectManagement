@@ -413,6 +413,39 @@ class AgentRefused(Exception):
     """The agent understood the request and said no (shown to the person as it is)."""
 
 
+def ensure_ewp_views(run: AIPrecheck) -> None:
+    """The workpapers' web views (12 Dec 2026) for a run finished before they existed: the agent lays each workpaper out
+    as its sheet and adds the empty input cells the views show. Quietly skipped if the agent can't be reached - the
+    screen then shows the cell list, as before."""
+    g = run.gst or {}
+    if run.kind != AIPrecheck.Kind.EWP or g.get("views") or not run.workbook or run.status not in (AIPrecheck.Status.COMPLETE, AIPrecheck.Status.PARTIAL):
+        return
+    try:
+        out = _call_agent("/precheck/ewp/views", {"result": g}, timeout=60)
+    except (AgentUnavailable, AgentRefused):
+        return
+    if not out.get("views"):
+        return
+    run.gst = {**g, "views": out["views"], "fields": out.get("fields") or g.get("fields") or []}
+    run.save(update_fields=["gst"])
+
+
+def set_review_point(run: AIPrecheck, point_id: str, cleared: bool, user, note: str = "") -> dict:
+    """A reviewer clears (or reopens) one of the agent's review points on a workpaper (12 Dec 2026): kept with the run,
+    with who did it and when; the point itself stays as the agent wrote it."""
+    from django.utils import timezone
+
+    g = dict(run.gst or {})
+    if point_id not in {x.get("id") for x in g.get("exceptions") or []}:
+        raise ValueError("There's no such review point on this run.")
+    state = dict(g.get("review_state") or {})
+    state[point_id] = {"cleared": bool(cleared), "by": user.display_name or user.username, "at": timezone.now().isoformat(), "note": note[:500]}
+    g["review_state"] = state
+    run.gst = g
+    run.save(update_fields=["gst"])
+    return state[point_id]
+
+
 def apply_workpaper_edits(run: AIPrecheck, edits: list[dict], user) -> dict:
     """An accountant's corrections to the electronic workpapers (16 Nov 2026): only the cells the agent
     filled (its fields) can be changed; the agent writes them into the workbook's input cells (the

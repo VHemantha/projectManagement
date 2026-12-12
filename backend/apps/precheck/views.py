@@ -718,6 +718,8 @@ class JobWpAgentView(APIView):
         agent = _agent(request)
         runs = list(_runs(issue).filter(kind=agent)[:20])
         latest = runs[0] if runs else None
+        if latest is not None and agent == AIPrecheck.Kind.EWP:
+            services.ensure_ewp_views(latest)  # a run from before the web views gets them (12 Dec 2026)
         return Response({"agent": agent, "agents": [{"key": k, "name": v["name"], "settings": list(v["extra"])} for k, v in WP_AGENTS.items()],
                          "latest": wp_dict(latest) if latest else None, "history": [services.serialize_run(r, full=False) for r in runs],
                          "defaults": _wp_defaults(issue, latest, agent)})
@@ -859,6 +861,28 @@ class WorkpaperEditView(APIView):
             return Response({"cells": out["errors"]}, status=status.HTTP_400_BAD_REQUEST)
         run.refresh_from_db()
         return Response({**wp_dict(run), "errors": out.get("errors") or {}})
+
+
+class WorkpaperReviewView(APIView):
+    """PATCH /api/precheck/runs/<run_id>/workpaper/review/ {id, cleared, note?} — a reviewer clears or reopens one of
+    the agent's review points on the electronic workpapers (12 Dec 2026). Returns the run."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def patch(self, request, run_id):
+        run = get_object_or_404(AIPrecheck.objects.select_related("issue__project"), run_id=run_id, kind=AIPrecheck.Kind.EWP)
+        if not services.can_open_job(request.user, run.issue):
+            raise PermissionDenied("You can't open this task.")
+        data = request.data if isinstance(request.data, dict) else {}
+        point = str(data.get("id") or "")
+        if not point or not isinstance(data.get("cleared"), bool):
+            return Response({"detail": "Send the review point's id and whether it's cleared."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            services.set_review_point(run, point, data["cleared"], request.user, str(data.get("note") or ""))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        run.refresh_from_db()
+        return Response(wp_dict(run))
 
 
 class MilestonesView(APIView):

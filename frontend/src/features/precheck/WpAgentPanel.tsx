@@ -4,6 +4,7 @@ import { type FormEvent, useRef, useState } from 'react'
 
 import { DriveSave } from './DriveSave'
 import { EwpResult } from './EwpResult'
+import { EwpWorkpapers } from './ewp/EwpWorkpapers'
 import { StopRun } from './StopRun'
 import { EWP_WORKPAPERS, WorkpaperWizard } from './WorkpaperWizard'
 import styles from './WpAgentPanel.module.css'
@@ -400,7 +401,11 @@ function Result({ run, jobKey }: { run: WpRun; jobKey: string }) {
     )
   }
   if (run.status === 'failed') return <p role="alert" className={styles.error}>{run.failure_reason || 'The reconciliation stopped.'}</p>
-  if (run.kind === 'ewp') return run.gst?.fields ? <EwpResult run={run} jobKey={jobKey} /> : null
+  // Each workpaper as a web view laid out as its sheet (12 Dec 2026); a run without views shows the cell list.
+  if (run.kind === 'ewp') {
+    if (run.gst?.views?.length) return <EwpWorkpapers run={run} jobKey={jobKey} />
+    return run.gst?.fields ? <EwpResult run={run} jobKey={jobKey} /> : null
+  }
   const g = run.gst
   const isGst = (run.kind ?? 'gst') === 'gst'
   if (isGst ? !g?.bridge : !g?.lines) return null

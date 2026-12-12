@@ -739,6 +739,10 @@ class Ewp:
                         "residual": next((c["variance"] for c in w["checks"] if c["variance"] is not None), None)} for w in workpapers]
         return {"agent": "ewp", "status": overall, "workpapers": workpapers, "fields": self.fields, "checks": self.checks, "exceptions": flags,
                 "b1_rows": self.b1_rows(),
+                # the ledger accounts by the group each workpaper takes (the web views' Supporting panel, 12 Dec 2026)
+                "ledger_accounts": [{"code": acc.get("code", ""), "name": acc.get("name", ""), "group": acc.get("group", ""),
+                                     "closing": q(acc["closing"]) if acc.get("closing") is not None else None}
+                                    for acc in self.d.get("accounts", [])],
                 "journals": self.journals, "counts": counts, "lines": lines, "conclusions": conclusions, "selected": self.selected,
                 "bank_sheets": self.bank_sheets,
                 "corrections": [{"id": j["id"], "title": j["title"], "lines": j["lines"], "explanation": j["why"], "status": j["status"]} for j in self.journals]}

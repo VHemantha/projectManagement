@@ -79,6 +79,19 @@ def ewp_apply(body: EwpApply) -> dict:
         raise HTTPException(status_code=400, detail=f"The workbook could not be updated: {exc}") from exc
 
 
+class EwpViews(BaseModel):
+    result: dict
+
+
+@app.post("/precheck/ewp/views", dependencies=[Depends(require_token)])
+def ewp_views(body: EwpViews) -> dict:
+    """The web views of an electronic workpapers run finished before they existed (12 Dec 2026): each workpaper laid
+    out as its sheet, and the run's fields with the empty input cells the views show."""
+    from .ewp.run import views_request
+
+    return views_request(body.result)
+
+
 @app.post("/precheck/runs/{run_id}/cancel", status_code=202, dependencies=[Depends(require_token)])
 def cancel_run(run_id: str):
     """A person stopped the run. The step under way finishes; nothing after it runs."""

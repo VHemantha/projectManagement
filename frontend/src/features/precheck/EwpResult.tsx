@@ -8,22 +8,11 @@ import { extractErrorMessage } from '@/api/errors'
 import { downloadWorkpaper, type EwpB1Row, type EwpField, type WpRun, useSaveWorkpaper } from '@/api/wpAgent'
 import { Button } from '@/design-system'
 
+import { fileName, money } from './ewp/format'
+
 const TONE: Record<string, string> = {
   Prepared: 'success', 'Prepared - review': 'warning', 'Incomplete evidence': 'danger', 'Nothing to enter': '',
   agrees: 'success', difference: 'warning', missing: 'danger', computed: '',
-}
-
-const money = (v: string | null | undefined) => {
-  if (v === null || v === undefined || v === '') return '—'
-  const n = Number(v)
-  if (Number.isNaN(n)) return v
-  const text = Math.abs(n).toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return n < 0 ? `(${text})` : text
-}
-
-function fileName(run: WpRun) {
-  const s = run.options.setup
-  return `Electronic workpapers ${s?.entity || ''} ${s?.balance_date || ''}`.replace(/\s+/g, ' ').trim() + '.xlsm'
 }
 
 /** The electronic workpapers (16 Nov 2026): each workpaper's cells as the agent filled them, with their
@@ -216,7 +205,7 @@ const num = (v: string | null | undefined): number | null => {
  * code, description and workpaper, the GL balance, the workpaper's balance, whether they reconcile and the
  * variance, and last year's GL with the variance on it - each worked out in the row, as the accountant
  * types, the way the template's formulas do (G - H, G - K). */
-function B1Table({ rows, fields, shown, edit, tolerance }: {
+export function B1Table({ rows, fields, shown, edit, tolerance }: {
   rows: EwpB1Row[]
   fields: EwpField[]
   shown: (f: EwpField) => string

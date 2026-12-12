@@ -312,6 +312,7 @@ def execute(run_id: str, job_id: str, options: dict, pm, check=lambda: None) -> 
                             "Prepared by": su.prepared_by, "Reviewed by": su.extra.get("reviewed_by", ""), "Tolerance": su.tolerance,
                             "Ledger used": (data["gl_source"] or {}).get("name", "")},
                   edits=[])
+    add_views(result)
     emit("verified", "Workbook written", "done")
     from .. import memory
     from ..knowledge import Scope
@@ -321,9 +322,31 @@ def execute(run_id: str, job_id: str, options: dict, pm, check=lambda: None) -> 
     return final
 
 
+def add_views(result: dict) -> dict:
+    """The workpapers as web views (12 Dec 2026), with the empty input cells they show as fields a person can fill.
+    Never stops a run: without views the screen shows the cell list."""
+    from . import views
+
+    try:
+        built = views.build(result)
+    except Exception as exc:  # noqa: BLE001 - the workbook is what matters
+        result.setdefault("view_error", str(exc)[:300])
+        return result
+    known = {f["id"] for f in result.get("fields") or []}
+    result["fields"] = list(result.get("fields") or []) + [f for f in built["slots"] if f["id"] not in known]
+    result["views"] = built["views"]
+    return result
+
+
+def views_request(result: dict) -> dict:
+    """The views of a run finished before they existed: {views, fields} (the fields with the new empty cells)."""
+    out = add_views(dict(result))
+    return {"views": out.get("views") or [], "fields": out.get("fields") or [], "error": out.get("view_error", "")}
+
+
 def apply_request(workbook_b64: str, cells: list[dict]) -> dict:
     book, refused = apply_edits(base64.b64decode(workbook_b64), cells)
     return {"workbook_b64": base64.b64encode(book).decode(), "refused": refused}
 
 
-__all__ = ["execute", "apply_request", "read_all", "write_workbook", "apply_edits", "q"]
+__all__ = ["execute", "apply_request", "views_request", "add_views", "read_all", "write_workbook", "apply_edits", "q"]

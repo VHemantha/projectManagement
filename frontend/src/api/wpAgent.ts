@@ -147,6 +147,54 @@ export interface GstResult {
   edits: { at: string; by: string; id: string; sheet: string; cell: string; label: string; from: string | null; to: string | null }[]
   /** Where the workpaper was saved in Google Drive, when someone saved it there (21 Nov 2026). */
   drive_file?: { name: string; url: string; id: string; saved_at: string; saved_by: string }
+  /** Each workpaper as a web view laid out as its sheet (12 Dec 2026); runs before then get them when first opened. */
+  views?: EwpView[]
+  /** Review points a reviewer cleared or reopened, by exception id. */
+  review_state?: Record<string, { cleared: boolean; by: string; at: string; note: string }>
+  ledger_accounts?: EwpAccount[]
+}
+
+export interface EwpAccount {
+  code: string
+  name: string
+  group: string
+  closing: string | null
+}
+
+/** A block of a workpaper's view, in the order of its sheet. */
+export type EwpBlock =
+  | { type: 'section'; title: string }
+  | { type: 'note'; text: string }
+  | { type: 'b1' }
+  | { type: 'lines'; title: string; rows: { label: string; cell: string; kind: EwpField['kind']; total: boolean }[] }
+  | {
+      type: 'table'
+      title: string
+      columns: { col: string; header: string; kind: EwpField['kind']; input: boolean }[]
+      /** label: the template's own text in the first column (e.g. "Posted into the client's general ledger"). */
+      rows: { r: number; label: string }[]
+      totals?: { label: string; cells: Record<string, string> }
+    }
+
+/** One workpaper as a web view (12 Dec 2026): its sheet's layout, its formulas in the template's own terms (worked out
+ * as the person types), its reconciliations, and what supports it. */
+export interface EwpView {
+  key: string
+  wp: string
+  sheet: string
+  title: string
+  group: 'Summary' | 'Assets' | 'Liabilities' | 'Equity' | 'Income' | 'Expenses' | 'Journals'
+  blocks: EwpBlock[]
+  formulas: Record<string, string>
+  recons: { label: string; workpaper: string; gl: string | null; gl_label: string }[]
+  accounts: EwpAccount[]
+  accounts_from?: { sheet: string; code: string; name: string; balance: string }
+  documents: { name: string; path: string; kind: string; status: string; note: string }[]
+  /** The agent's review points (exception ids) on this workpaper. */
+  review: string[]
+  notes: string[]
+  /** Cells the template writes itself (shown, never entered). */
+  locked?: Record<string, string>
 }
 
 /** One B1 row: its cells (GL balance G, prior GL K) by field id, and the workpaper's own balance (H). */
@@ -266,6 +314,16 @@ export function useSaveWorkpaper(jobKey: string, runId: string) {
   return useMutation({
     mutationFn: async (cells: { id: string; value: string | null }[]) =>
       (await apiClient.patch<WpRun & { errors: Record<string, string> }>(`/precheck/runs/${runId}/workpaper/`, { cells })).data,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['precheck', jobKey] }),
+  })
+}
+
+/** A reviewer clears or reopens one of the agent's review points on the electronic workpapers (12 Dec 2026). */
+export function useReviewPoint(jobKey: string, runId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: { id: string; cleared: boolean; note?: string }) =>
+      (await apiClient.patch<WpRun>(`/precheck/runs/${runId}/workpaper/review/`, body)).data,
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['precheck', jobKey] }),
   })
 }
